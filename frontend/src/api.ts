@@ -32,6 +32,7 @@ export type StaffUser = {
   email: string | null;
   is_active: boolean;
   is_admin: boolean;
+  is_technician?: boolean;
   role: { id: number; name: string; is_admin: boolean } | null;
   last_login_at: string | null;
   created_at: string | null;
@@ -483,6 +484,15 @@ export const api = {
   },
   putSettings(values: Record<string, string>) {
     return request("/api/settings/kv", { method: "PUT", body: JSON.stringify({ values }) });
+  },
+  listPonPortRules() {
+    return request("/api/settings/pon-port-rules");
+  },
+  createPonPortRule(payload: { server_id: number; board: number; port: number; cvlan: number }) {
+    return request("/api/settings/pon-port-rules", { method: "POST", body: JSON.stringify(payload) });
+  },
+  deletePonPortRule(id: number) {
+    return request(`/api/settings/pon-port-rules/${id}`, { method: "DELETE" });
   },
   uploadArcaCerts(files: { cert?: File | null; key?: File | null }) {
     const fd = new FormData();

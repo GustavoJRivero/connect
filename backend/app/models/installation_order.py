@@ -73,6 +73,7 @@ class InstallationOrder(db.Model):
     technician = db.Column(db.String(120), nullable=True)
     technician_user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
     notes = db.Column(db.String(2000), nullable=True)
+    client_signature = db.Column(db.Text, nullable=True)
 
     client = db.relationship("Client", lazy="joined")
     connection = db.relationship("Connection", lazy="joined")

@@ -56,6 +56,7 @@ def user_to_dict(user: User) -> dict:
         "email": user.email,
         "is_active": bool(user.is_active),
         "is_admin": user.is_admin,
+        "is_technician": user.is_technician,
         "role": {"id": role.id, "name": role.name, "is_admin": bool(role.is_admin)} if role else None,
         "last_login_at": iso_utc(user.last_login_at) if user.last_login_at else None,
         "created_at": iso_utc(user.created_at) if user.created_at else None,

@@ -1,0 +1,103 @@
+.installer-bottom .portal-bottom-inner {
+  grid-template-columns: 1fr 1fr;
+}
+
+.installer-kv {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 6px 12px;
+  font-size: 14px;
+}
+
+.installer-kv dt {
+  color: var(--mantine-color-dimmed);
+}
+
+.installer-kv dd {
+  margin: 0;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.installer-name-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.installer-name-row > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.installer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.inst-go,
+.inst-wa,
+.inst-close {
+  --button-color: #f4f6f5;
+  color: #f4f6f5 !important;
+}
+
+.inst-go {
+  --button-bg: #1c4574;
+  --button-hover: #16385f;
+  background-color: #1c4574 !important;
+}
+
+.inst-go:hover {
+  background-color: #16385f !important;
+}
+
+.inst-wa {
+  --button-bg: #146043;
+  --button-hover: #0f4c35;
+  background-color: #146043 !important;
+}
+
+.inst-wa:hover {
+  background-color: #0f4c35 !important;
+}
+
+.inst-close {
+  --button-bg: #146043;
+  --button-hover: #0f4c35;
+  background-color: #146043 !important;
+  flex: none;
+}
+
+.inst-close:hover {
+  background-color: #0f4c35 !important;
+}
+
+.inst-sign-wrap {
+  background: #e7eeea;
+  border-radius: 16px;
+  padding: 10px;
+}
+
+.inst-sign {
+  display: block;
+  width: 100%;
+  height: 190px;
+  background: #fff;
+  border-radius: 12px;
+  touch-action: none;
+}
+
+.inst-sign-clear {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #3d4a44;
+  font-weight: 650;
+  font-size: 14px;
+}

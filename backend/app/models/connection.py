@@ -53,6 +53,8 @@ class Connection(db.Model):
     # ONU en SmartOLT resuelta a partir de pon_sn (se limpia si cambia el SN).
     onu_external_id = db.Column(db.String(64), nullable=True)
     onu_type_name = db.Column(db.String(120), nullable=True)
+    # Tipo que usa autorizar. Huawei confirmada queda en GENERIC-XGPON.
+    onu_authorize_type = db.Column(db.String(120), nullable=True)
 
     def pppoe_name(self) -> str:
         return str(self.pppoe_username or self.id)
@@ -66,3 +68,4 @@ def _reset_onu_on_sn_change(target, value, oldvalue, initiator):
     if (value or "") != (oldvalue or ""):
         target.onu_external_id = None
         target.onu_type_name = None
+        target.onu_authorize_type = None

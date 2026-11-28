@@ -32,6 +32,18 @@ _HIDDEN_KV = (
 )
 _MAX_CERT_BYTES = 80_000
 _RECAPTCHA_KEY_RE = re.compile(r"6L[A-Za-z0-9_-]{38}")
+_SMARTOLt_TEXT = re.compile(r"^[A-Za-z0-9_ .+\-]{1,64}$")
+_SMARTOLt_TEXT_KEYS = {
+    "smartolt.upload_profile",
+    "smartolt.download_profile",
+    "smartolt.authorize_onu_type",
+    "smartolt.change_onu_type",
+    "smartolt.zone",
+    "smartolt.onu_mode",
+    "smartolt.pon_type",
+    "smartolt.gpon_channel",
+    "smartolt.default_olt_id",
+}
 
 bp = Blueprint("settings", __name__, url_prefix="/api/settings")
 
@@ -114,6 +126,10 @@ def get_kv():
         out["smartolt.api_key_ready"] = "true" if so_key else "false"
         out["smartolt.api_key_source"] = so_key_src
         out.setdefault("smartolt.base_url", so_url or "https://connect-ar.smartolt.com")
+        from ..smartolt.field import DEFAULTS
+
+        for key, default in DEFAULTS.items():
+            out.setdefault(f"smartolt.{key}", default)
     if (not prefix) or prefix.startswith("security"):
         site_key, site_src = _effective("security.recaptcha_site_key", "RECAPTCHA_SITE_KEY")
         secret_key, secret_src = _effective("security.recaptcha_secret_key", "RECAPTCHA_SECRET_KEY")
@@ -163,6 +179,21 @@ def put_kv():
                 return jsonify({
                     "error": "invalid_recaptcha_key",
                     "message": "La clave de reCAPTCHA no tiene el formato correcto (40 caracteres, empieza con 6L). Copiala de nuevo desde Google.",
+                }), 400
+        if key == "smartolt.vlan" and raw.strip():
+            try:
+                vlan = int(raw.strip())
+            except ValueError:
+                vlan = 0
+            if vlan < 1 or vlan > 4094:
+                return jsonify({"error": "invalid_setting", "message": "La VLAN tiene que ser un número entre 1 y 4094."}), 400
+            raw = str(vlan)
+        if key in _SMARTOLt_TEXT_KEYS:
+            raw = raw.strip()
+            if raw and not _SMARTOLt_TEXT.fullmatch(raw):
+                return jsonify({
+                    "error": "invalid_setting",
+                    "message": "Hay un valor de SmartOLT con caracteres que no se pueden guardar.",
                 }), 400
         _set(key, raw)
 
@@ -491,4 +522,100 @@ def migration_apply_emails():
         return jsonify({"error": e.code, "message": e.message}), 400
     except Exception as e:
         return jsonify({"error": "migration_failed", "message": str(e)}), 500
+
+
+def _pon_rule_dict(rule) -> dict:
+    return {
+        "id": rule.id,
+        "server_id": rule.server_id,
+        "server_name": rule.server.name if rule.server else None,
+        "board": rule.board,
+        "port": rule.port,
+        "cvlan": rule.cvlan,
+    }
+
+
+def _pon_rule_payload(data: dict):
+    from ..models.mikrotik_server import MikrotikServer
+
+    try:
+        server_id = int(data.get("server_id"))
+        board = int(data.get("board"))
+        port = int(data.get("port"))
+        cvlan = int(data.get("cvlan"))
+    except (TypeError, ValueError):
+        return None, (jsonify({"error": "invalid_rule", "message": "Completá servidor, tarjeta, puerto y CVLAN."}), 400)
+    if board < 0 or board > 64 or port < 0 or port > 64:
+        return None, (jsonify({"error": "invalid_rule", "message": "La tarjeta y el puerto tienen que estar entre 0 y 64."}), 400)
+    if cvlan < 1 or cvlan > 4094:
+        return None, (jsonify({"error": "invalid_rule", "message": "La CVLAN tiene que estar entre 1 y 4094."}), 400)
+    if MikrotikServer.query.get(server_id) is None:
+        return None, (jsonify({"error": "invalid_server", "message": "Elegí un servidor PPPoE."}), 400)
+    return (server_id, board, port, cvlan), None
+
+
+@bp.get("/pon-port-rules")
+@jwt_required(optional=True)
+def list_pon_port_rules():
+    from ..models.pon_port_rule import PonPortRule
+
+    rules = PonPortRule.query.order_by(PonPortRule.board.asc(), PonPortRule.port.asc()).all()
+    return jsonify([_pon_rule_dict(rule) for rule in rules])
+
+
+@bp.post("/pon-port-rules")
+@jwt_required(optional=True)
+def create_pon_port_rule():
+    from ..models.pon_port_rule import PonPortRule
+
+    data = request.get_json(silent=True) or {}
+    parsed, err = _pon_rule_payload(data)
+    if err:
+        return err
+    server_id, board, port, cvlan = parsed
+    if PonPortRule.query.filter_by(board=board, port=port).first():
+        return jsonify({
+            "error": "rule_exists",
+            "message": "Ya hay una CVLAN para esa tarjeta y ese puerto.",
+        }), 409
+    rule = PonPortRule(server_id=server_id, board=board, port=port, cvlan=cvlan)
+    db.session.add(rule)
+    db.session.commit()
+    return jsonify(_pon_rule_dict(rule)), 201
+
+
+@bp.put("/pon-port-rules/<int:rule_id>")
+@jwt_required(optional=True)
+def update_pon_port_rule(rule_id: int):
+    from ..models.pon_port_rule import PonPortRule
+
+    rule = PonPortRule.query.get_or_404(rule_id)
+    data = request.get_json(silent=True) or {}
+    parsed, err = _pon_rule_payload(data)
+    if err:
+        return err
+    server_id, board, port, cvlan = parsed
+    taken = PonPortRule.query.filter_by(board=board, port=port).first()
+    if taken is not None and taken.id != rule.id:
+        return jsonify({
+            "error": "rule_exists",
+            "message": "Ya hay una CVLAN para esa tarjeta y ese puerto.",
+        }), 409
+    rule.server_id = server_id
+    rule.board = board
+    rule.port = port
+    rule.cvlan = cvlan
+    db.session.commit()
+    return jsonify(_pon_rule_dict(rule))
+
+
+@bp.delete("/pon-port-rules/<int:rule_id>")
+@jwt_required(optional=True)
+def delete_pon_port_rule(rule_id: int):
+    from ..models.pon_port_rule import PonPortRule
+
+    rule = PonPortRule.query.get_or_404(rule_id)
+    db.session.delete(rule)
+    db.session.commit()
+    return jsonify({"status": "ok"})
 

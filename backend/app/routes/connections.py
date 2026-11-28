@@ -20,7 +20,15 @@ from ..tasks.queue import (
     JOB_MT_SET_PPP_REMOTE_ADDRESS,
     enqueue_job,
 )
+from ..smartolt.authorize_type import OnuTypeError, flag_from_payload, resolve_authorize_type
 from ..validation import ValidationError, optional_str
+
+
+def _onu_authorize_type_from(data: dict, pon_sn):
+    try:
+        return resolve_authorize_type(pon_sn, flag_from_payload(data, "onu_is_huawei"), data.get("onu_other_type"))
+    except OnuTypeError as e:
+        return jsonify({"error": "onu_type_required", "message": e.message}), 400
 
 
 def _pool_error_response(e: PoolError):
@@ -91,6 +99,7 @@ def _conn_to_dict(x: Connection) -> dict:
         "ip": getattr(x, "ip", None),
         "ip_is_fixed": bool(getattr(x, "ip_is_fixed", False)),
         "pon_sn": getattr(x, "pon_sn", None),
+        "onu_authorize_type": getattr(x, "onu_authorize_type", None),
         "last_uptime": getattr(x, "last_uptime", None),
         "last_connected_at": _iso(getattr(x, "last_connected_at", None)),
         "last_disconnected_at": _iso(getattr(x, "last_disconnected_at", None)),
@@ -327,6 +336,10 @@ def create_connection():
     if not isinstance(prorate, bool):
         prorate = str(prorate).lower() not in ("0", "false", "no")
 
+    onu_authorize_type = _onu_authorize_type_from(data, pon_sn)
+    if isinstance(onu_authorize_type, tuple):
+        return onu_authorize_type
+
     x = Connection(
         client_id=client.id,
         server_id=(int(server_id) if server_id else None),
@@ -345,6 +358,7 @@ def create_connection():
         pppoe_password_value=pppoe_password,
         pon_sn=pon_sn,
     )
+    x.onu_authorize_type = onu_authorize_type
     db.session.add(x)
     db.session.flush()  # asigna x.id (pppoe)
 
@@ -449,11 +463,16 @@ def update_connection(connection_id: int):
         x.pppoe_password_value = raw or str(x.id)
         creds_changed = True
 
-    if "pon_sn" in data:
+    if "pon_sn" in data or "onu_is_huawei" in data or "onu_other_type" in data:
         try:
-            x.pon_sn = optional_str(data.get("pon_sn"), 64, "pon_sn")
+            if "pon_sn" in data:
+                x.pon_sn = optional_str(data.get("pon_sn"), 64, "pon_sn")
         except ValidationError as e:
             return e.to_response()
+        onu_authorize_type = _onu_authorize_type_from(data, x.pon_sn)
+        if isinstance(onu_authorize_type, tuple):
+            return onu_authorize_type
+        x.onu_authorize_type = onu_authorize_type
 
     if "plan_profile" in data:
         plan_profile = (data.get("plan_profile") or "").strip()

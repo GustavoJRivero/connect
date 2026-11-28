@@ -15,6 +15,7 @@ from ..models.installation_order import InstallationOrder
 from ..models.client_portal import ClientPortalAccount, ClientNotification, MpCheckout
 from ..maps.service import parse_latlng_text
 from ..network.ip_pool import PoolError, resolve_ip_for_connection
+from ..smartolt.authorize_type import OnuTypeError, flag_from_payload, resolve_authorize_type
 from ..timezone import iso_utc
 from ..afip.util import IVA_CONDITION_LABELS, DEFAULT_IVA_CONDITION_COMPANY, DEFAULT_IVA_CONDITION_PERSON
 from ..tasks.queue import (
@@ -114,6 +115,7 @@ def _client_to_dict(c: Client) -> dict:
                 "ip": getattr(x, "ip", None),
                 "ip_is_fixed": bool(getattr(x, "ip_is_fixed", False)),
                 "pon_sn": getattr(x, "pon_sn", None),
+                "onu_authorize_type": getattr(x, "onu_authorize_type", None),
                 "last_uptime": getattr(x, "last_uptime", None),
                 "last_connected_at": iso_utc(_real_dt(getattr(x, "last_connected_at", None))),
                 "last_disconnected_at": iso_utc(_real_dt(getattr(x, "last_disconnected_at", None))),
@@ -512,22 +514,26 @@ def create_client():
             return jsonify(payload), status
         pppoe_username = (conn.get("pppoe_username") or "").strip() or None
         pppoe_password = (conn.get("pppoe_password") or "").strip() or None
+        try:
+            onu_authorize_type = resolve_authorize_type(pon_sn, flag_from_payload(conn, "onu_is_huawei"), conn.get("onu_other_type"))
+        except OnuTypeError as e:
+            return jsonify({"error": "onu_type_required", "message": e.message}), 400
 
-        c.connections.append(
-            Connection(
-                service_address=service_address,
-                location=location,
-                server_id=(int(conn.get("server_id")) if conn.get("server_id") else None),
-                ip=ip,
-                ip_is_fixed=bool(ip) and not ip_autoassigned,
-                pppoe_username=pppoe_username,
-                pppoe_password_value=pppoe_password,
-                plan_profile=plan_profile,
-                status="ACTIVE",
-                mikrotik_profile=plan_profile,
-                pon_sn=pon_sn,
-            )
+        created = Connection(
+            service_address=service_address,
+            location=location,
+            server_id=(int(conn.get("server_id")) if conn.get("server_id") else None),
+            ip=ip,
+            ip_is_fixed=bool(ip) and not ip_autoassigned,
+            pppoe_username=pppoe_username,
+            pppoe_password_value=pppoe_password,
+            plan_profile=plan_profile,
+            status="ACTIVE",
+            mikrotik_profile=plan_profile,
+            pon_sn=pon_sn,
         )
+        created.onu_authorize_type = onu_authorize_type
+        c.connections.append(created)
 
     db.session.add(c)
     db.session.flush()  # para asignar IDs a connections

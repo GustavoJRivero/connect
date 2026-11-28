@@ -71,9 +71,18 @@ class SmartOltClient:
             raise SmartOltError("smartolt_unreachable", str(e))
         return self._handle(r)
 
-    def _post(self, path: str, data: Optional[dict] = None) -> dict:
+    def _post(self, path: str, data: Optional[dict] = None, timeout: int = DEFAULT_TIMEOUT) -> dict:
         try:
-            r = requests.post(f"{self.base_url}{path}", data=data or {}, headers=self._headers(), timeout=DEFAULT_TIMEOUT)
+            r = requests.post(f"{self.base_url}{path}", data=data or {}, headers=self._headers(), timeout=timeout)
+        except requests.RequestException as e:
+            raise SmartOltError("smartolt_unreachable", str(e))
+        return self._handle(r)
+
+    def _post_form(self, path: str, fields: dict, timeout: int = DEFAULT_TIMEOUT) -> dict:
+        """Multipart: SmartOLT lee vlan, tipo y la autorización como campos de formulario."""
+        files = {key: (None, "" if value is None else str(value)) for key, value in fields.items()}
+        try:
+            r = requests.post(f"{self.base_url}{path}", files=files, headers=self._headers(), timeout=timeout)
         except requests.RequestException as e:
             raise SmartOltError("smartolt_unreachable", str(e))
         return self._handle(r)
@@ -114,3 +123,24 @@ class SmartOltClient:
 
     def reboot(self, external_id: str) -> dict:
         return self._post(f"/onu/reboot/{self._seg(external_id)}")
+
+    def get_onu_details(self, external_id: str) -> dict:
+        return self._get(f"/onu/get_onu_details/{self._seg(external_id)}")
+
+    def get_unconfigured_onus(self) -> dict:
+        return self._get("/onu/unconfigured_onus", timeout=60)
+
+    def update_main_vlan(self, external_id: str, vlan: int) -> dict:
+        return self._post_form(f"/onu/update_main_vlan/{self._seg(external_id)}", {"vlan": int(vlan)})
+
+    def resync_config(self, external_id: str) -> dict:
+        return self._post(f"/onu/resync_config/{self._seg(external_id)}")
+
+    def change_onu_type(self, external_id: str, onu_type: str) -> dict:
+        return self._post_form(f"/onu/change_onu_type/{self._seg(external_id)}", {"onu_type": onu_type})
+
+    def delete_onu(self, external_id: str) -> dict:
+        return self._post(f"/onu/delete/{self._seg(external_id)}")
+
+    def authorize_onu(self, fields: dict) -> dict:
+        return self._post_form("/onu/authorize_onu", fields, timeout=60)
