@@ -499,6 +499,42 @@ export const api = {
   checkMp() {
     return request("/api/settings/mp-check");
   },
+  checkWhatsapp() {
+    return request("/api/notifications/whatsapp-check", { method: "POST", body: "{}" });
+  },
+  getNotificationsMeta() {
+    return request("/api/notifications/meta");
+  },
+  listOutboundNotices(opts?: {
+    client_id?: number;
+    status?: string;
+    channel?: string;
+    notice_type?: string;
+    limit?: number;
+  }) {
+    const params = new URLSearchParams();
+    if (opts?.client_id) params.set("client_id", String(opts.client_id));
+    if (opts?.status) params.set("status", opts.status);
+    if (opts?.channel) params.set("channel", opts.channel);
+    if (opts?.notice_type) params.set("notice_type", opts.notice_type);
+    if (typeof opts?.limit === "number") params.set("limit", String(opts.limit));
+    const qs = params.toString();
+    return request(`/api/notifications${qs ? `?${qs}` : ""}`);
+  },
+  sendClientNotice(payload: {
+    client_id: number;
+    notice_type: string;
+    invoice_id?: number;
+    channels?: string[];
+  }) {
+    return request("/api/notifications/send", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  runNotificationsSweep() {
+    return request("/api/notifications/run-sweep", { method: "POST", body: "{}" });
+  },
   uploadMigrationBackup(file: File) {
     const fd = new FormData();
     fd.append("file", file);

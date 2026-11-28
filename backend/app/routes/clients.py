@@ -737,6 +737,8 @@ def delete_client(client_id: int):
     InstallationOrder.query.filter_by(client_id=client_id).delete(synchronize_session=False)
 
     ClientNotification.query.filter_by(client_id=client_id).delete(synchronize_session=False)
+    from ..models.outbound_notice import OutboundNotice
+    OutboundNotice.query.filter_by(client_id=client_id).delete(synchronize_session=False)
     MpCheckout.query.filter_by(client_id=client_id).delete(synchronize_session=False)
     ClientPortalAccount.query.filter_by(client_id=client_id).delete(synchronize_session=False)
 

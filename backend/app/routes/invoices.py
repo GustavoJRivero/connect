@@ -390,6 +390,11 @@ def _emit_invoice(x: Invoice) -> tuple[dict | None, int]:
         notify_invoice_issued(x)
     except Exception:
         logger.exception("No se pudo crear el aviso de factura #%s", x.id)
+    try:
+        from ..notifications.service import enqueue_invoice_issued
+        enqueue_invoice_issued(x)
+    except Exception:
+        logger.exception("No se pudo encolar aviso externo de factura #%s", x.id)
     return None, 200
 
 

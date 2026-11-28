@@ -170,6 +170,7 @@ def update_all_services(cut_profile: str | None = None) -> dict:
         if cut or restored:
             db.session.commit()
             logger.info("UpdateServices global: cut=%s restored=%s", cut, restored)
+            _enqueue_cut_notices(cut)
     finally:
         _close_mt_cache(mt_cache)
 
@@ -177,6 +178,25 @@ def update_all_services(cut_profile: str | None = None) -> dict:
     if mt_errors:
         result_dict["mt_errors"] = mt_errors
     return result_dict
+
+
+def _enqueue_cut_notices(connection_ids: list[int]) -> None:
+    if not connection_ids:
+        return
+    try:
+        from ..notifications.service import enqueue_service_cut
+        client_ids = {
+            int(c.client_id)
+            for c in Connection.query.filter(Connection.id.in_(connection_ids)).all()
+            if c.client_id
+        }
+        for cid in client_ids:
+            try:
+                enqueue_service_cut(client_id=cid)
+            except Exception:
+                logger.exception("UpdateServices: no se pudo encolar aviso de corte cliente #%s", cid)
+    except Exception:
+        logger.exception("UpdateServices: error encolando avisos de corte")
 
 
 def update_client_services(client_id: int, cut_profile: str | None = None) -> dict:
@@ -213,6 +233,8 @@ def update_client_services(client_id: int, cut_profile: str | None = None) -> di
         if cut or restored:
             db.session.commit()
             logger.info("UpdateServices cliente #%d: cut=%s restored=%s", client_id, cut, restored)
+            if cut:
+                _enqueue_cut_notices(cut)
     finally:
         _close_mt_cache(mt_cache)
 

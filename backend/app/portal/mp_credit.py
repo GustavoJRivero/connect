@@ -114,6 +114,15 @@ def credit_mp_payment(payment_id: str, expected_client_id: int | None = None) ->
     notify_payment(client_id=int(client_id), invoice_id=(int(invoice.id) if invoice else None), amount=amount)
     db.session.commit()
     enqueue_job(job_type=JOB_BILLING_UPDATE_CLIENT_SERVICES, payload={"client_id": int(client_id)})
+    try:
+        from ..notifications.service import enqueue_payment_received
+        enqueue_payment_received(
+            client_id=int(client_id),
+            payment_id=int(p.id),
+            invoice_id=int(invoice.id) if invoice else None,
+        )
+    except Exception:
+        logger.exception("MP: no se pudo encolar aviso de pago %s", pid)
     logger.info("MP: pago %s acreditado al cliente #%s", pid, client_id)
     return {
         "status": "credited",

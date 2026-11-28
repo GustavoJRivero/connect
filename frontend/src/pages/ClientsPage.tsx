@@ -805,6 +805,7 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
     setSearchParams(p, { replace: true });
   };
   const [sendingEmail, setSendingEmail] = useState<number | null>(null);
+  const [sendingNotice, setSendingNotice] = useState(false);
   const [issuingId, setIssuingId] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState>(null);
 
@@ -845,6 +846,24 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
       setError(`Error enviando email: ${formatApiError(e)}`);
     } finally {
       setSendingEmail(null);
+    }
+  }
+
+  async function sendNotice(noticeType: string, invoiceId?: number, channels?: string[]) {
+    setError(null);
+    setSendingNotice(true);
+    try {
+      const res = (await api.sendClientNotice({
+        client_id: props.clientId,
+        notice_type: noticeType,
+        invoice_id: invoiceId,
+        channels,
+      })) as { ok?: boolean; message?: string; queued?: number };
+      notifySuccess(res.message || `Se encolaron ${res.queued ?? 0} aviso(s).`, "Aviso encolado");
+    } catch (e: unknown) {
+      setError(`Error enviando aviso: ${formatApiError(e)}`);
+    } finally {
+      setSendingNotice(false);
     }
   }
 
@@ -1149,6 +1168,29 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                       {canEdit ? (
                         <>
                           <Menu.Divider />
+                          <Menu.Label>Avisos</Menu.Label>
+                          <Menu.Item
+                            leftSection={<IconBrandWhatsapp size={14} />}
+                            disabled={sendingNotice || !client.phone}
+                            onClick={() => void sendNotice("OVERDUE", undefined, ["WHATSAPP"])}
+                          >
+                            WhatsApp: falta de pago
+                          </Menu.Item>
+                          <Menu.Item
+                            leftSection={<IconMail size={14} />}
+                            disabled={sendingNotice || !client.email}
+                            onClick={() => void sendNotice("OVERDUE", undefined, ["EMAIL"])}
+                          >
+                            Email: falta de pago
+                          </Menu.Item>
+                          <Menu.Item
+                            leftSection={<IconBrandWhatsapp size={14} />}
+                            disabled={sendingNotice || !client.phone}
+                            onClick={() => void sendNotice("SERVICE_CUT", undefined, ["WHATSAPP"])}
+                          >
+                            WhatsApp: servicio cortado
+                          </Menu.Item>
+                          <Menu.Divider />
                           <Menu.Item color="red" onClick={suspendAllServices}>Suspender todos los servicios</Menu.Item>
                         </>
                       ) : null}
@@ -1411,6 +1453,33 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                                 <IconMail size={16} />
                               </ActionIcon>
                             </Tooltip>
+                            {canEdit && String(x.status).toUpperCase() === "ISSUED" ? (
+                              <Menu position="bottom-end" withinPortal>
+                                <Menu.Target>
+                                  <Tooltip label="Avisos WhatsApp / email">
+                                    <ActionIcon
+                                      variant="light"
+                                      color="green"
+                                      loading={sendingNotice}
+                                      aria-label="Enviar aviso"
+                                    >
+                                      <IconBrandWhatsapp size={16} />
+                                    </ActionIcon>
+                                  </Tooltip>
+                                </Menu.Target>
+                                <Menu.Dropdown>
+                                  <Menu.Item onClick={() => void sendNotice("INVOICE_ISSUED", Number(x.id))}>
+                                    Factura emitida
+                                  </Menu.Item>
+                                  <Menu.Item onClick={() => void sendNotice("DUE_SOON", Number(x.id))}>
+                                    Por vencer
+                                  </Menu.Item>
+                                  <Menu.Item onClick={() => void sendNotice("OVERDUE", Number(x.id))}>
+                                    Vencida / mora
+                                  </Menu.Item>
+                                </Menu.Dropdown>
+                              </Menu>
+                            ) : null}
                             {canRegisterPayments && (x.status === "ISSUED" || x.status === "DRAFT") ? (
                               <Tooltip label="Registrar pago">
                                 <ActionIcon variant="light" color="green" onClick={() => setPaying(x)} aria-label="Registrar pago">

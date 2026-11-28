@@ -12,4 +12,5 @@ from .job import Job  # noqa: F401
 from .mikrotik_server import MikrotikServer  # noqa: F401
 from .installation_order import InstallationOrder  # noqa: F401
 from .client_portal import ClientPortalAccount, ClientNotification, MpCheckout  # noqa: F401
+from .outbound_notice import OutboundNotice  # noqa: F401
 

@@ -29,6 +29,7 @@ _HIDDEN_KV = (
     "maps.webhook_secret",
     "smartolt.api_key",
     "security.recaptcha_secret_key",
+    "whatsapp.access_token",
 )
 _MAX_CERT_BYTES = 80_000
 _RECAPTCHA_KEY_RE = re.compile(r"6L[A-Za-z0-9_-]{38}")
@@ -122,6 +123,23 @@ def get_kv():
         out["security.recaptcha_secret_ready"] = "true" if secret_key else "false"
         out["security.recaptcha_source"] = site_src or secret_src
         out["security.recaptcha_enabled"] = "true" if (site_key and secret_key) else "false"
+    if (not prefix) or prefix.startswith("whatsapp") or prefix.startswith("notifications"):
+        wa_token = (_get("whatsapp.access_token", "") or "").strip()
+        wa_phone_id = (_get("whatsapp.phone_number_id", "") or "").strip()
+        out.pop("whatsapp.access_token", None)
+        out["whatsapp.access_token_ready"] = "true" if wa_token else "false"
+        out["whatsapp.configured"] = "true" if (wa_token and wa_phone_id) else "false"
+        out.setdefault("whatsapp.enabled", _get("whatsapp.enabled", "false") or "false")
+        out.setdefault("whatsapp.api_version", _get("whatsapp.api_version", "v21.0") or "v21.0")
+        out.setdefault("whatsapp.template_language", _get("whatsapp.template_language", "es_AR") or "es_AR")
+        out.setdefault("notifications.enabled", _get("notifications.enabled", "false") or "false")
+        out.setdefault("notifications.email_enabled", _get("notifications.email_enabled", "true") or "true")
+        out.setdefault("notifications.whatsapp_enabled", _get("notifications.whatsapp_enabled", "true") or "true")
+        out.setdefault("notifications.due_soon_days", _get("notifications.due_soon_days", "2") or "2")
+        out.setdefault(
+            "notifications.overdue_after_days",
+            _get("notifications.overdue_after_days", "1") or "1",
+        )
     return jsonify(out)
 
 

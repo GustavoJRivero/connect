@@ -171,6 +171,16 @@ def create_payment():
         job_type=JOB_BILLING_UPDATE_CLIENT_SERVICES,
         payload={"client_id": int(client_id)},
     )
+    try:
+        from ..notifications.service import enqueue_payment_received
+        first_invoice_id = wanted[0] if wanted else None
+        enqueue_payment_received(
+            client_id=int(client_id),
+            payment_id=int(p.id),
+            invoice_id=int(first_invoice_id) if first_invoice_id else None,
+        )
+    except Exception:
+        logger.exception("No se pudo encolar aviso de pago #%s", p.id)
     logger.info("Pago #%d registrado, actualización de servicios encolada para cliente #%s", p.id, client_id)
 
     return jsonify({**_payment_to_dict(p), "credit_applied": str(credit_applied)}), 201

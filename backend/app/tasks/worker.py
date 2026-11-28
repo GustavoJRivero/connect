@@ -23,6 +23,7 @@ from .queue import (
     JOB_MT_UPDATE_PPP_PROFILE,
     JOB_MT_DELETE_PPP_PROFILE,
     JOB_BILLING_UPDATE_CLIENT_SERVICES,
+    JOB_SEND_OUTBOUND_NOTICE,
 )
 
 
@@ -85,6 +86,11 @@ def _execute_job(app: Flask, j: Job) -> Dict[str, Any]:
         from ..billing.service_status import update_client_services
         result = update_client_services(int(payload["client_id"]))
         return result
+
+    if j.job_type == JOB_SEND_OUTBOUND_NOTICE:
+        _require_keys(payload, ["notice_id"], j.job_type)
+        from ..notifications.service import process_outbound_notice
+        return process_outbound_notice(int(payload["notice_id"]))
 
     server = _get_server_from_job(j)
     if not server:

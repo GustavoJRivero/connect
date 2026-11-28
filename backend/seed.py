@@ -61,6 +61,27 @@ def seed():
             "mikrotik.cut_profile": "suspended",
             "issuer.cuit": "",
             "issuer.point_of_sale": "1",
+            # Avisos a clientes (email / WhatsApp Cloud API)
+            "notifications.enabled": "false",
+            "notifications.email_enabled": "true",
+            "notifications.whatsapp_enabled": "true",
+            "notifications.due_soon_days": "2",
+            "notifications.overdue_after_days": "1",
+            "notifications.type.invoice_issued": "true",
+            "notifications.type.due_soon": "true",
+            "notifications.type.overdue": "true",
+            "notifications.type.service_cut": "true",
+            "notifications.type.payment_received": "true",
+            "whatsapp.enabled": "false",
+            "whatsapp.phone_number_id": "",
+            "whatsapp.access_token": "",
+            "whatsapp.api_version": "v21.0",
+            "whatsapp.template_language": "es_AR",
+            "whatsapp.template.invoice_issued": "connect_factura_disponible",
+            "whatsapp.template.due_soon": "connect_recordatorio_vencimiento",
+            "whatsapp.template.overdue": "connect_factura_pendiente",
+            "whatsapp.template.service_cut": "connect_servicio_suspendido",
+            "whatsapp.template.payment_received": "connect_pago_acreditado",
         }
         for key, default_value in default_settings.items():
             existing = db.session.get(Setting, key)

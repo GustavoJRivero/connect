@@ -43,6 +43,7 @@ import {
   IconCircleCheck,
   IconDatabaseImport,
   IconShieldLock,
+  IconBrandWhatsapp,
 } from "@tabler/icons-react";
 
 type MigrationSummary = {
@@ -85,7 +86,18 @@ type SafetyStatus = {
   staging_safe?: boolean;
 };
 
-type SaveKind = "billing" | "services" | "automation" | "issuerExtra" | "smtp" | "fiscal" | "maps" | "smartolt" | "mp" | "security";
+type SaveKind =
+  | "billing"
+  | "services"
+  | "automation"
+  | "issuerExtra"
+  | "smtp"
+  | "fiscal"
+  | "maps"
+  | "smartolt"
+  | "mp"
+  | "whatsapp"
+  | "security";
 type SectionId =
   | "billing"
   | "services"
@@ -96,6 +108,7 @@ type SectionId =
   | "maps"
   | "smartolt"
   | "mp"
+  | "whatsapp"
   | "security"
   | "migration";
 
@@ -121,6 +134,11 @@ const SAVE_CONFIRM: Record<SaveKind, { title: string; message: string }> = {
   smtp: {
     title: "¿Guardar correo SMTP?",
     message: "Se guardará la configuración del servidor de salida (host, usuario, contraseña, etc.) en el servidor. ¿Seguís?",
+  },
+  whatsapp: {
+    title: "¿Guardar WhatsApp y avisos?",
+    message:
+      "Se guardan las credenciales de WhatsApp Business y las reglas de avisos de cobranza. ¿Seguís?",
   },
   fiscal: {
     title: "¿Guardar facturación fiscal?",
@@ -155,6 +173,7 @@ const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "fiscal", label: "ARCA", hint: "CUIT, certificados y CAE" },
   { id: "mp", label: "Mercado Pago", hint: "Cobro desde el portal del cliente" },
   { id: "smtp", label: "Correo", hint: "Envío de facturas por email" },
+  { id: "whatsapp", label: "WhatsApp", hint: "Avisos de cobranza y mora" },
   { id: "maps", label: "Maps", hint: "API de cobertura y reservas NAP" },
   { id: "smartolt", label: "SmartOLT", hint: "Router del cliente en el portal" },
   { id: "security", label: "Seguridad", hint: "reCAPTCHA en los ingresos" },
@@ -169,6 +188,7 @@ const SECTION_ICONS: Record<SectionId, React.ComponentType<{ size?: number | str
   fiscal: IconCertificate,
   mp: IconCreditCard,
   smtp: IconMail,
+  whatsapp: IconBrandWhatsapp,
   maps: IconMapPin,
   smartolt: IconRouter,
   security: IconShieldLock,
@@ -332,6 +352,47 @@ export default function SettingsPage() {
   const [mpWebhookSecretReady, setMpWebhookSecretReady] = useState(false);
   const [mpSource, setMpSource] = useState("");
   const [mpCheckMsg, setMpCheckMsg] = useState<string | null>(null);
+  const [wa, setWa] = useState({
+    enabled: "false",
+    phone_number_id: "",
+    access_token: "",
+    api_version: "v21.0",
+    template_language: "es_AR",
+    template_invoice_issued: "connect_factura_disponible",
+    template_due_soon: "connect_recordatorio_vencimiento",
+    template_overdue: "connect_factura_pendiente",
+    template_service_cut: "connect_servicio_suspendido",
+    template_payment_received: "connect_pago_acreditado",
+  });
+  const [waTokenReady, setWaTokenReady] = useState(false);
+  const [waCheckMsg, setWaCheckMsg] = useState<string | null>(null);
+  const [templateSpecs, setTemplateSpecs] = useState<
+    {
+      notice_type: string;
+      name: string;
+      category: string;
+      language: string;
+      header: string;
+      body: string;
+      footer: string;
+      buttons: { type: string; text: string; url?: string }[];
+      examples: Record<string, string>;
+      params: string[];
+    }[]
+  >([]);
+  const [notices, setNotices] = useState({
+    enabled: "false",
+    email_enabled: "true",
+    whatsapp_enabled: "true",
+    due_soon_days: "2",
+    overdue_after_days: "1",
+    type_invoice_issued: "true",
+    type_due_soon: "true",
+    type_overdue: "true",
+    type_service_cut: "true",
+    type_payment_received: "true",
+  });
+  const [sweepBusy, setSweepBusy] = useState(false);
   const [recaptcha, setRecaptcha] = useState({ site_key: "", secret_key: "" });
   const [recaptchaSecretReady, setRecaptchaSecretReady] = useState(false);
   const [recaptchaEnabled, setRecaptchaEnabled] = useState(false);
@@ -415,6 +476,46 @@ export default function SettingsPage() {
         setMpWebhookSecretReady(false);
         setMpSource("");
         setMpCheckMsg(null);
+      }
+
+      try {
+        const waRes = (await api.getSettings("whatsapp.")) as Record<string, string>;
+        const nRes = (await api.getSettings("notifications.")) as Record<string, string>;
+        setWa({
+          enabled: waRes["whatsapp.enabled"] ?? "false",
+          phone_number_id: waRes["whatsapp.phone_number_id"] ?? "",
+          access_token: "",
+          api_version: waRes["whatsapp.api_version"] ?? "v21.0",
+          template_language: waRes["whatsapp.template_language"] ?? "es_AR",
+          template_invoice_issued: waRes["whatsapp.template.invoice_issued"] ?? "connect_factura_disponible",
+          template_due_soon: waRes["whatsapp.template.due_soon"] ?? "connect_recordatorio_vencimiento",
+          template_overdue: waRes["whatsapp.template.overdue"] ?? "connect_factura_pendiente",
+          template_service_cut: waRes["whatsapp.template.service_cut"] ?? "connect_servicio_suspendido",
+          template_payment_received: waRes["whatsapp.template.payment_received"] ?? "connect_pago_acreditado",
+        });
+        setWaTokenReady(String(waRes["whatsapp.access_token_ready"] ?? "").toLowerCase() === "true");
+        setWaCheckMsg(null);
+        try {
+          const meta = (await api.getNotificationsMeta()) as { template_specs?: typeof templateSpecs };
+          setTemplateSpecs(Array.isArray(meta.template_specs) ? meta.template_specs : []);
+        } catch {
+          setTemplateSpecs([]);
+        }
+        setNotices({
+          enabled: nRes["notifications.enabled"] ?? "false",
+          email_enabled: nRes["notifications.email_enabled"] ?? "true",
+          whatsapp_enabled: nRes["notifications.whatsapp_enabled"] ?? "true",
+          due_soon_days: nRes["notifications.due_soon_days"] ?? "2",
+          overdue_after_days: nRes["notifications.overdue_after_days"] ?? "1",
+          type_invoice_issued: nRes["notifications.type.invoice_issued"] ?? "true",
+          type_due_soon: nRes["notifications.type.due_soon"] ?? "true",
+          type_overdue: nRes["notifications.type.overdue"] ?? "true",
+          type_service_cut: nRes["notifications.type.service_cut"] ?? "true",
+          type_payment_received: nRes["notifications.type.payment_received"] ?? "true",
+        });
+      } catch {
+        setWaTokenReady(false);
+        setWaCheckMsg(null);
       }
 
       try {
@@ -628,6 +729,78 @@ export default function SettingsPage() {
       await reload();
     } catch (e: unknown) {
       setError(formatApiError(e));
+    }
+  }
+
+  async function verifyWhatsapp() {
+    setWaCheckMsg(null);
+    setError(null);
+    try {
+      const res = (await api.checkWhatsapp()) as {
+        ok?: boolean;
+        display_phone_number?: string;
+        verified_name?: string;
+        message?: string;
+      };
+      if (res.ok) {
+        setWaCheckMsg(
+          `OK · ${res.verified_name || "WhatsApp"} · ${res.display_phone_number || "número verificado"}`,
+        );
+      } else {
+        setWaCheckMsg(res.message || "No se pudo verificar WhatsApp.");
+      }
+    } catch (e: unknown) {
+      const err = e as { message?: string; data?: { message?: string } };
+      setWaCheckMsg(err.data?.message || err.message || formatApiError(e));
+    }
+  }
+
+  async function saveWhatsapp() {
+    setError(null);
+    setSuccess(null);
+    try {
+      const values: Record<string, string> = {
+        "whatsapp.enabled": wa.enabled === "true" ? "true" : "false",
+        "whatsapp.phone_number_id": wa.phone_number_id.trim(),
+        "whatsapp.api_version": wa.api_version.trim() || "v21.0",
+        "whatsapp.template_language": wa.template_language.trim() || "es_AR",
+        "whatsapp.template.invoice_issued": wa.template_invoice_issued.trim(),
+        "whatsapp.template.due_soon": wa.template_due_soon.trim(),
+        "whatsapp.template.overdue": wa.template_overdue.trim(),
+        "whatsapp.template.service_cut": wa.template_service_cut.trim(),
+        "whatsapp.template.payment_received": wa.template_payment_received.trim(),
+        "notifications.enabled": notices.enabled === "true" ? "true" : "false",
+        "notifications.email_enabled": notices.email_enabled === "true" ? "true" : "false",
+        "notifications.whatsapp_enabled": notices.whatsapp_enabled === "true" ? "true" : "false",
+        "notifications.due_soon_days": String(parseInt(notices.due_soon_days || "2", 10) || 2),
+        "notifications.overdue_after_days": String(parseInt(notices.overdue_after_days || "1", 10) || 1),
+        "notifications.type.invoice_issued": notices.type_invoice_issued === "true" ? "true" : "false",
+        "notifications.type.due_soon": notices.type_due_soon === "true" ? "true" : "false",
+        "notifications.type.overdue": notices.type_overdue === "true" ? "true" : "false",
+        "notifications.type.service_cut": notices.type_service_cut === "true" ? "true" : "false",
+        "notifications.type.payment_received": notices.type_payment_received === "true" ? "true" : "false",
+      };
+      if (wa.access_token.trim()) values["whatsapp.access_token"] = wa.access_token.trim();
+      await api.putSettings(values);
+      setSuccess("WhatsApp y avisos guardados.");
+      notifySuccess("WhatsApp y avisos guardados.");
+      setSection(null);
+      await reload();
+    } catch (e: unknown) {
+      setError(formatApiError(e));
+    }
+  }
+
+  async function runNoticeSweep() {
+    setSweepBusy(true);
+    setError(null);
+    try {
+      const res = (await api.runNotificationsSweep()) as { queued?: number; message?: string };
+      notifySuccess(`Barrido listo: ${res.queued ?? 0} aviso(s) encolados.`);
+    } catch (e: unknown) {
+      setError(formatApiError(e));
+    } finally {
+      setSweepBusy(false);
     }
   }
 
@@ -860,6 +1033,7 @@ export default function SettingsPage() {
         else if (kind === "maps") await saveMaps();
         else if (kind === "smartolt") await saveSmartolt();
         else if (kind === "mp") await saveMp();
+        else if (kind === "whatsapp") await saveWhatsapp();
         else if (kind === "security") await saveSecurity();
         else await saveFacturacionFiscal();
       },
@@ -914,6 +1088,29 @@ export default function SettingsPage() {
       line: smtp.host?.trim() || "Sin servidor",
       tone: smtp.host?.trim() ? "green" : "gray",
       badge: smtp.host?.trim() ? (smtp.use_tls === "false" ? "Sin TLS" : "TLS") : "No configurado",
+    },
+    whatsapp: {
+      line:
+        notices.enabled === "true"
+          ? [
+              notices.whatsapp_enabled === "true" ? "WhatsApp" : null,
+              notices.email_enabled === "true" ? "email" : null,
+            ]
+              .filter(Boolean)
+              .join(" + ") || "Avisos activos"
+          : "Avisos automáticos apagados",
+      tone:
+        notices.enabled === "true" && waTokenReady && wa.phone_number_id.trim()
+          ? "green"
+          : notices.enabled === "true"
+            ? "yellow"
+            : "gray",
+      badge:
+        notices.enabled === "true"
+          ? waTokenReady
+            ? "Listo"
+            : "Falta token"
+          : "Apagado",
     },
     maps: {
       line: mapsApiKeyReady
@@ -1579,6 +1776,245 @@ export default function SettingsPage() {
               <Group justify="flex-end">
                 <Button variant="default" onClick={() => setSection(null)}>Cerrar</Button>
                 {saveButton("smtp", "Guardar correo")}
+              </Group>
+            </Stack>
+          ) : null}
+
+          {section === "whatsapp" ? (
+            <Stack gap="lg">
+              <Alert color="gray" variant="light">
+                Creá las plantillas en Meta como <b>Utility / es_AR</b>. Pegá header, body y footer de
+                abajo tal cual. En el botón URL poné la URL del portal de clientes. Sin descuentos ni
+                “aprovechá”: Meta las baja a Marketing o las rechaza.
+              </Alert>
+
+              <Paper withBorder p="md" radius="md">
+                <Text size="sm" fw={600} mb="sm">Avisos automáticos</Text>
+                <Stack gap="sm">
+                  <Switch
+                    label="Activar barrido diario de avisos"
+                    checked={notices.enabled === "true"}
+                    onChange={(e) => setNotices((s) => ({ ...s, enabled: e.currentTarget.checked ? "true" : "false" }))}
+                  />
+                  <Group grow>
+                    <Switch
+                      label="Canal email"
+                      checked={notices.email_enabled === "true"}
+                      onChange={(e) =>
+                        setNotices((s) => ({ ...s, email_enabled: e.currentTarget.checked ? "true" : "false" }))
+                      }
+                    />
+                    <Switch
+                      label="Canal WhatsApp"
+                      checked={notices.whatsapp_enabled === "true"}
+                      onChange={(e) =>
+                        setNotices((s) => ({ ...s, whatsapp_enabled: e.currentTarget.checked ? "true" : "false" }))
+                      }
+                    />
+                  </Group>
+                  <Grid>
+                    <Grid.Col span={{ base: 12, sm: 6 }}>
+                      <NumberInput
+                        label="Días antes del vencimiento"
+                        value={parseInt(notices.due_soon_days || "2", 10)}
+                        min={0}
+                        max={30}
+                        onChange={(v) =>
+                          setNotices((s) => ({ ...s, due_soon_days: String(typeof v === "number" ? v : 2) }))
+                        }
+                      />
+                    </Grid.Col>
+                    <Grid.Col span={{ base: 12, sm: 6 }}>
+                      <NumberInput
+                        label="Días después del vencimiento"
+                        value={parseInt(notices.overdue_after_days || "1", 10)}
+                        min={0}
+                        max={30}
+                        onChange={(v) =>
+                          setNotices((s) => ({ ...s, overdue_after_days: String(typeof v === "number" ? v : 1) }))
+                        }
+                      />
+                    </Grid.Col>
+                  </Grid>
+                  <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+                    {(
+                      [
+                        ["type_invoice_issued", "Factura emitida"],
+                        ["type_due_soon", "Por vencer"],
+                        ["type_overdue", "Vencida / mora"],
+                        ["type_service_cut", "Servicio cortado"],
+                        ["type_payment_received", "Pago recibido"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <Checkbox
+                        key={key}
+                        label={label}
+                        checked={notices[key] === "true"}
+                        onChange={(e) =>
+                          setNotices((s) => ({ ...s, [key]: e.currentTarget.checked ? "true" : "false" }))
+                        }
+                      />
+                    ))}
+                  </SimpleGrid>
+                </Stack>
+              </Paper>
+
+              <Paper withBorder p="md" radius="md">
+                <Group gap="sm" wrap="nowrap" align="flex-start" mb="md">
+                  <ThemeIcon variant="light" color="green" size={42} radius="md">
+                    <IconBrandWhatsapp size={22} stroke={1.5} />
+                  </ThemeIcon>
+                  <Box style={{ flex: 1 }}>
+                    <Group gap={8} mb={2}>
+                      <Text size="sm" fw={600}>WhatsApp Cloud API</Text>
+                      <MutedBadge tone={waTokenReady && wa.phone_number_id.trim() ? "green" : "gray"} size="sm">
+                        {waTokenReady && wa.phone_number_id.trim() ? "Credenciales" : "Sin configurar"}
+                      </MutedBadge>
+                    </Group>
+                    <Text size="xs" c="dimmed">
+                      Phone number ID y token permanente del system user en Meta Business.
+                    </Text>
+                  </Box>
+                </Group>
+                <Stack gap="sm">
+                  <Switch
+                    label="Habilitar envíos por WhatsApp"
+                    checked={wa.enabled === "true"}
+                    onChange={(e) => setWa((s) => ({ ...s, enabled: e.currentTarget.checked ? "true" : "false" }))}
+                  />
+                  <Field
+                    label="Phone number ID"
+                    value={wa.phone_number_id}
+                    onChange={(v) => setWa((s) => ({ ...s, phone_number_id: v }))}
+                    placeholder="Ej: 106540352242922"
+                  />
+                  <PasswordInput
+                    label="Access token"
+                    value={wa.access_token}
+                    onChange={(e) => setWa((s) => ({ ...s, access_token: e.currentTarget.value }))}
+                    placeholder={waTokenReady ? "••••••••  (cargado)" : "EAAG…"}
+                  />
+                  <Grid>
+                    <Grid.Col span={{ base: 12, sm: 6 }}>
+                      <Field
+                        label="API version"
+                        value={wa.api_version}
+                        onChange={(v) => setWa((s) => ({ ...s, api_version: v }))}
+                        placeholder="v21.0"
+                      />
+                    </Grid.Col>
+                    <Grid.Col span={{ base: 12, sm: 6 }}>
+                      <Field
+                        label="Idioma de plantillas"
+                        value={wa.template_language}
+                        onChange={(v) => setWa((s) => ({ ...s, template_language: v }))}
+                        placeholder="es_AR"
+                      />
+                    </Grid.Col>
+                  </Grid>
+                  <Divider label="Nombres de plantillas en Meta" labelPosition="left" />
+                  <Grid>
+                    {(
+                      [
+                        ["template_invoice_issued", "Factura emitida"],
+                        ["template_due_soon", "Por vencer"],
+                        ["template_overdue", "Vencida"],
+                        ["template_service_cut", "Servicio cortado"],
+                        ["template_payment_received", "Pago recibido"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <Grid.Col key={key} span={{ base: 12, sm: 6 }}>
+                        <Field
+                          label={label}
+                          value={wa[key]}
+                          onChange={(v) => setWa((s) => ({ ...s, [key]: v }))}
+                        />
+                      </Grid.Col>
+                    ))}
+                  </Grid>
+                  {waCheckMsg ? (
+                    <Alert
+                      color={waCheckMsg.startsWith("OK") ? "green" : "red"}
+                      variant="light"
+                    >
+                      {waCheckMsg}
+                    </Alert>
+                  ) : null}
+                </Stack>
+              </Paper>
+
+              {templateSpecs.length ? (
+                <Paper withBorder p="md" radius="md">
+                  <Text size="sm" fw={600} mb={4}>Texto para crear en Meta</Text>
+                  <Text size="xs" c="dimmed" mb="md">
+                    Copiá cada bloque al Business Manager. Variables en orden: nombre, comprobante, monto, vencimiento
+                    (corte/pago solo usan nombre y monto).
+                  </Text>
+                  <Stack gap="md">
+                    {templateSpecs.map((tpl) => (
+                      <Paper key={tpl.notice_type} withBorder p="sm" radius="sm" bg="gray.0">
+                        <Group justify="space-between" align="flex-start" mb={6} wrap="wrap">
+                          <div>
+                            <Text size="sm" fw={600}>{tpl.header}</Text>
+                            <Text size="xs" c="dimmed">
+                              {tpl.name} · {tpl.category} · {tpl.language}
+                            </Text>
+                          </div>
+                          <Button
+                            variant="default"
+                            size="xs"
+                            onClick={() => {
+                              const buttons = (tpl.buttons || [])
+                                .map((b) => (b.type === "URL" ? `URL “${b.text}” → ${b.url || "portal"}` : `Respuesta “${b.text}”`))
+                                .join("\n");
+                              const text = [
+                                `Nombre: ${tpl.name}`,
+                                `Categoría: ${tpl.category}`,
+                                `Idioma: ${tpl.language}`,
+                                `Header: ${tpl.header}`,
+                                "",
+                                "Body:",
+                                tpl.body,
+                                "",
+                                `Footer: ${tpl.footer}`,
+                                buttons ? `\nBotones:\n${buttons}` : "",
+                                "",
+                                "Ejemplos:",
+                                ...Object.entries(tpl.examples || {}).map(([k, v]) => `{{${k}}} = ${v}`),
+                              ].join("\n");
+                              void navigator.clipboard.writeText(text);
+                              notifySuccess("Plantilla copiada.", tpl.name);
+                            }}
+                          >
+                            Copiar
+                          </Button>
+                        </Group>
+                        <Text size="xs" c="dimmed" mb={4}>Header</Text>
+                        <Text size="sm" mb="xs">{tpl.header}</Text>
+                        <Text size="xs" c="dimmed" mb={4}>Body</Text>
+                        <Text size="sm" style={{ whiteSpace: "pre-wrap" }} mb="xs">{tpl.body}</Text>
+                        <Text size="xs" c="dimmed" mb={4}>Footer</Text>
+                        <Text size="sm" mb="xs">{tpl.footer}</Text>
+                        {tpl.buttons?.length ? (
+                          <Text size="xs" c="dimmed">
+                            Botones: {tpl.buttons.map((b) => b.text).join(" · ")}
+                          </Text>
+                        ) : null}
+                      </Paper>
+                    ))}
+                  </Stack>
+                </Paper>
+              ) : null}
+
+              <Group justify="space-between">
+                <Group gap="sm">
+                  <Button variant="ghost" onClick={() => setSection(null)}>Cerrar</Button>
+                  <Button variant="default" onClick={() => void verifyWhatsapp()}>Verificar WhatsApp</Button>
+                  <Button variant="default" loading={sweepBusy} onClick={() => void runNoticeSweep()}>
+                    Correr barrido ahora
+                  </Button>
+                </Group>
+                {saveButton("whatsapp", "Guardar WhatsApp")}
               </Group>
             </Stack>
           ) : null}

@@ -30,8 +30,8 @@ def _flag(raw: str) -> bool:
     return raw.lower() in ("1", "true", "yes", "on")
 
 
-def _scheduler_config_from_db() -> tuple[bool, bool, int]:
-    """Lee billing.scheduler.* y billing.services.enabled desde settings."""
+def _scheduler_config_from_db() -> tuple[bool, bool, bool, int]:
+    """Lee billing.scheduler.*, billing.services.enabled y notifications.enabled."""
     from ..models.setting import Setting
 
     def _get(key: str, default: str | None = "") -> str | None:
@@ -44,12 +44,13 @@ def _scheduler_config_from_db() -> tuple[bool, bool, int]:
     billing_enabled = _flag(_get("billing.scheduler.enabled", "false") or "false")
     services_raw = _get("billing.services.enabled", None)
     services_enabled = _flag(services_raw) if services_raw is not None else billing_enabled
+    notices_enabled = _flag(_get("notifications.enabled", "false") or "false")
     try:
         hour = int(_get("billing.scheduler.run_hour", "6") or "6")
     except ValueError:
         hour = 6
     hour = max(0, min(23, hour))
-    return billing_enabled, services_enabled, hour
+    return billing_enabled, services_enabled, notices_enabled, hour
 
 
 def _run_daily(app: Flask):
@@ -58,7 +59,7 @@ def _run_daily(app: Flask):
         from ..logging_utils import slog
         from ..models.billing_run import BillingRun
 
-        billing_enabled, services_enabled, _hour = _scheduler_config_from_db()
+        billing_enabled, services_enabled, notices_enabled, _hour = _scheduler_config_from_db()
         today = today_local()
 
         if billing_enabled:
@@ -106,6 +107,18 @@ def _run_daily(app: Flask):
             except Exception:
                 logger.exception("Billing scheduler: error en actualización de servicios")
 
+        if notices_enabled:
+            try:
+                from ..notifications.service import queue_due_notices
+                notice_result = queue_due_notices(today=today)
+                logger.info(
+                    "Billing scheduler: avisos encolados=%d (%s)",
+                    notice_result.get("queued", 0),
+                    notice_result.get("by_type"),
+                )
+            except Exception:
+                logger.exception("Billing scheduler: error en barrido de avisos")
+
 
 def _run_catchup(app: Flask):
     """Ejecuta catch-up al arrancar para recuperar días perdidos."""
@@ -134,10 +147,10 @@ def _run_catchup(app: Flask):
 def _maybe_run_catchup(app: Flask):
     """Catch-up solo si el scheduler está habilitado en configuración."""
     with app.app_context():
-        billing_enabled, services_enabled, run_hour = _scheduler_config_from_db()
-        if not billing_enabled and not services_enabled:
+        billing_enabled, services_enabled, notices_enabled, run_hour = _scheduler_config_from_db()
+        if not billing_enabled and not services_enabled and not notices_enabled:
             logger.info(
-                "Billing scheduler: catch-up omitido (activá generación o servicios en Configuración)"
+                "Billing scheduler: catch-up omitido (activá generación, servicios o avisos en Configuración)"
             )
             return
         if billing_enabled:
@@ -146,7 +159,7 @@ def _maybe_run_catchup(app: Flask):
                 run_hour,
             )
         else:
-            logger.info("Billing scheduler: catch-up de facturas omitido (solo servicios automático)")
+            logger.info("Billing scheduler: catch-up de facturas omitido (solo servicios/avisos)")
     if billing_enabled:
         _run_catchup(app)
     if services_enabled:
@@ -156,6 +169,13 @@ def _maybe_run_catchup(app: Flask):
                 update_all_services()
             except Exception:
                 logger.exception("Billing scheduler: error en actualización de servicios al arrancar")
+    if notices_enabled:
+        with app.app_context():
+            try:
+                from ..notifications.service import queue_due_notices
+                queue_due_notices()
+            except Exception:
+                logger.exception("Billing scheduler: error en barrido de avisos al arrancar")
 
 
 def _scheduler_loop(app: Flask):
@@ -165,8 +185,8 @@ def _scheduler_loop(app: Flask):
     while True:
         try:
             with app.app_context():
-                billing_enabled, services_enabled, run_hour = _scheduler_config_from_db()
-            if not billing_enabled and not services_enabled:
+                billing_enabled, services_enabled, notices_enabled, run_hour = _scheduler_config_from_db()
+            if not billing_enabled and not services_enabled and not notices_enabled:
                 time.sleep(60)
                 continue
 
@@ -211,18 +231,20 @@ def start_billing_scheduler(app: Flask):
 
     with app.app_context():
         from ..logging_utils import slog
-        billing_enabled, services_enabled, run_hour = _scheduler_config_from_db()
+        billing_enabled, services_enabled, notices_enabled, run_hour = _scheduler_config_from_db()
         slog(
             module="SYSTEM",
             action="SCHEDULER_STARTED",
             message=(
                 "Hilo de scheduler de facturación iniciado "
                 f"(facturas={'on' if billing_enabled else 'off'}, "
-                f"servicios={'on' if services_enabled else 'off'}; hora local: {run_hour:02d}:00)"
+                f"servicios={'on' if services_enabled else 'off'}, "
+                f"avisos={'on' if notices_enabled else 'off'}; hora local: {run_hour:02d}:00)"
             ),
             details={
                 "billing_enabled": billing_enabled,
                 "services_enabled": services_enabled,
+                "notices_enabled": notices_enabled,
                 "run_hour": run_hour,
                 "catchup_days": 7 if billing_enabled else 0,
             },

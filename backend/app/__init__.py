@@ -21,6 +21,7 @@ from .routes.invoices import bp as invoices_bp
 from .routes.jobs import bp as jobs_bp
 from .routes.logs import bp as logs_bp
 from .routes.network import bp as network_bp
+from .routes.notifications import bp as notifications_bp
 from .routes.payments import bp as payments_bp
 from .routes.plans import bp as plans_bp
 from .routes.settings import bp as settings_bp
@@ -69,6 +70,7 @@ def create_app() -> Flask:
     app.register_blueprint(jobs_bp)
     app.register_blueprint(logs_bp)
     app.register_blueprint(network_bp)
+    app.register_blueprint(notifications_bp)
     app.register_blueprint(payments_bp)
     app.register_blueprint(plans_bp)
     app.register_blueprint(settings_bp)
