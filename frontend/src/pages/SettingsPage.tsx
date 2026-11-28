@@ -5,6 +5,7 @@ import { useCan } from "../auth";
 import { formatApiError, formatArcaMessage } from "../format";
 import { notifySuccess } from "../notify";
 import { ConfirmDialog, ConfirmState } from "../components/ConfirmDialog";
+import { PonPortRulesEditor } from "../components/PonPortRulesEditor";
 import {
   ActionIcon,
   Alert,
@@ -138,7 +139,8 @@ const SAVE_CONFIRM: Record<SaveKind, { title: string; message: string }> = {
   },
   smartolt: {
     title: "¿Guardar SmartOLT?",
-    message: "Se guardarán la URL y la API key de SmartOLT que usa el portal del cliente para administrar el router. ¿Seguís?",
+    message:
+      "Se guardan la API y los valores que usa el instalador para autorizar y modificar ONU (VLAN, perfiles y tipo). ¿Seguís?",
   },
   security: {
     title: "¿Guardar seguridad?",
@@ -156,7 +158,7 @@ const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "mp", label: "Mercado Pago", hint: "Cobro desde el portal del cliente" },
   { id: "smtp", label: "Correo", hint: "Envío de facturas por email" },
   { id: "maps", label: "Maps", hint: "API de cobertura y reservas NAP" },
-  { id: "smartolt", label: "SmartOLT", hint: "Router del cliente en el portal" },
+  { id: "smartolt", label: "SmartOLT", hint: "Portal del cliente e instalador" },
   { id: "security", label: "Seguridad", hint: "reCAPTCHA en los ingresos" },
   { id: "migration", label: "Migración", hint: "Backup del sistema anterior" },
 ];
@@ -310,7 +312,7 @@ export default function SettingsPage() {
   const [schedulerEnabled, setSchedulerEnabled] = useState(false);
   const [schedulerHour, setSchedulerHour] = useState(6);
   const [servicesEnabled, setServicesEnabled] = useState(false);
-  const [cutProfile, setCutProfile] = useState("suspended");
+  const [cutProfile, setCutProfile] = useState("MOROSOS");
   const [mapsEnabled, setMapsEnabled] = useState(true);
   const [mapsCron, setMapsCron] = useState("0 * * * *");
   const [mapsTtl, setMapsTtl] = useState(168);
@@ -321,6 +323,18 @@ export default function SettingsPage() {
   const [smartolt, setSmartolt] = useState({ base_url: "https://connect-ar.smartolt.com", api_key: "" });
   const [smartoltKeyReady, setSmartoltKeyReady] = useState(false);
   const [smartoltKeySource, setSmartoltKeySource] = useState("");
+  const [fieldCfg, setFieldCfg] = useState({
+    vlan: "100",
+    upload_profile: "500M",
+    download_profile: "500M",
+    authorize_onu_type: "GENERIC-GPON",
+    change_onu_type: "GENERIC-XGPON",
+    zone: "1",
+    onu_mode: "Routing",
+    pon_type: "gpon",
+    gpon_channel: "gpon",
+    default_olt_id: "",
+  });
   const [arcaCertFile, setArcaCertFile] = useState<File | null>(null);
   const [arcaKeyFile, setArcaKeyFile] = useState<File | null>(null);
   const [arcaCertReady, setArcaCertReady] = useState(false);
@@ -375,7 +389,7 @@ export default function SettingsPage() {
       setSchedulerEnabled(schedOn);
       const schedH = parseInt(String(billRes["billing.scheduler.run_hour"] ?? "6"), 10);
       setSchedulerHour(Number.isFinite(schedH) ? Math.min(23, Math.max(0, schedH)) : 6);
-      setCutProfile(String(mtRes["mikrotik.cut_profile"] ?? "suspended"));
+      setCutProfile(String(mtRes["mikrotik.cut_profile"] ?? "MOROSOS"));
       const svcRaw = billRes["billing.services.enabled"];
       if (svcRaw == null || String(svcRaw).trim() === "") {
         setServicesEnabled(schedOn);
@@ -449,6 +463,18 @@ export default function SettingsPage() {
       setSmartolt({ base_url: soRes["smartolt.base_url"] ?? "https://connect-ar.smartolt.com", api_key: "" });
       setSmartoltKeyReady(String(soRes["smartolt.api_key_ready"] ?? "").toLowerCase() === "true");
       setSmartoltKeySource(soRes["smartolt.api_key_source"] ?? "");
+      setFieldCfg({
+        vlan: soRes["smartolt.vlan"] || "100",
+        upload_profile: soRes["smartolt.upload_profile"] || "500M",
+        download_profile: soRes["smartolt.download_profile"] || "500M",
+        authorize_onu_type: soRes["smartolt.authorize_onu_type"] || "GENERIC-GPON",
+        change_onu_type: soRes["smartolt.change_onu_type"] || "GENERIC-XGPON",
+        zone: soRes["smartolt.zone"] || "1",
+        onu_mode: soRes["smartolt.onu_mode"] || "Routing",
+        pon_type: soRes["smartolt.pon_type"] || "gpon",
+        gpon_channel: soRes["smartolt.gpon_channel"] || "gpon",
+        default_olt_id: soRes["smartolt.default_olt_id"] || "",
+      });
 
       const afipFlag = String(afipRes["afip.enabled"] ?? "false").toLowerCase();
       setAfipEnabled(["1", "true", "yes", "on"].includes(afipFlag));
@@ -569,7 +595,7 @@ export default function SettingsPage() {
     setSuccess(null);
     try {
       await api.putSettings({
-        "mikrotik.cut_profile": cutProfile.trim() || "suspended",
+        "mikrotik.cut_profile": cutProfile.trim() || "MOROSOS",
       });
       setSuccess("Estado de servicios guardado.");
       notifySuccess("Estado de servicios guardado.");
@@ -675,6 +701,16 @@ export default function SettingsPage() {
     try {
       const values: Record<string, string> = {
         "smartolt.base_url": smartolt.base_url.trim() || "https://connect-ar.smartolt.com",
+        "smartolt.vlan": fieldCfg.vlan.trim() || "100",
+        "smartolt.upload_profile": fieldCfg.upload_profile.trim() || "500M",
+        "smartolt.download_profile": fieldCfg.download_profile.trim() || "500M",
+        "smartolt.authorize_onu_type": fieldCfg.authorize_onu_type.trim() || "GENERIC-GPON",
+        "smartolt.change_onu_type": fieldCfg.change_onu_type.trim() || "GENERIC-XGPON",
+        "smartolt.zone": fieldCfg.zone.trim() || "1",
+        "smartolt.onu_mode": fieldCfg.onu_mode.trim() || "Routing",
+        "smartolt.pon_type": fieldCfg.pon_type.trim() || "gpon",
+        "smartolt.gpon_channel": fieldCfg.gpon_channel.trim() || "gpon",
+        "smartolt.default_olt_id": fieldCfg.default_olt_id.trim(),
       };
       if (smartolt.api_key.trim()) values["smartolt.api_key"] = smartolt.api_key.trim();
       await api.putSettings(values);
@@ -925,7 +961,7 @@ export default function SettingsPage() {
     smartolt: {
       line: smartoltKeyReady
         ? (smartoltKeySource === "env" ? "API key desde el entorno" : "API key cargada")
-        : "URL y API key de SmartOLT",
+        : "API, VLAN y reglas de CVLAN",
       tone: smartoltKeyReady ? "green" : "gray",
       badge: smartoltKeyReady ? "Listo" : "No configurado",
     },
@@ -1212,10 +1248,10 @@ export default function SettingsPage() {
                 label="Profile de corte (Mikrotik)"
                 value={cutProfile}
                 onChange={setCutProfile}
-                placeholder="ej: suspended"
+                placeholder="MOROSOS"
               />
               <Text size="xs" c="dimmed">
-                La actualización automática de cortes está en Automatización.
+                Tiene que existir en el Mikrotik con use-ipv6=no. Ese profile mete al cliente en el address list del aviso de deuda. Al cortar, el comment del secret queda “nombre + SUSPENDIDO”; al pagar, vuelve el plan y el nombre solo.
               </Text>
               <Group justify="flex-end">
                 <Button variant="default" onClick={() => setSection(null)}>Cerrar</Button>
@@ -1758,8 +1794,8 @@ export default function SettingsPage() {
                       </MutedBadge>
                     </Group>
                     <Text size="xs" c="dimmed">
-                      Estado, señal, WiFi, reinicio y equipos conectados del router en el portal del cliente. La API key
-                      no se vuelve a mostrar.
+                      Estado, señal, WiFi y reinicio del router en el portal del cliente. La API key no se vuelve a mostrar.
+                      Abajo están los valores que usa el instalador al autorizar o modificar una ONU.
                     </Text>
                   </Box>
                 </Group>
@@ -1784,6 +1820,39 @@ export default function SettingsPage() {
                     }}
                     placeholder={smartoltKeyReady ? "••••••••  (cargada)" : "API key"}
                   />
+                </Stack>
+              </Paper>
+              <Paper withBorder p="md" radius="md">
+                <Text size="sm" fw={600} mb={4}>Autorización de ONU</Text>
+                <Text size="xs" c="dimmed" mb="md">
+                  El instalador no elige estos valores en la calle: salen de acá. La CVLAN la define la regla de la tarjeta y el puerto.
+                </Text>
+                <Stack gap="sm">
+                  <NumberInput
+                    label="VLAN"
+                    description="VLAN de usuario al autorizar y al cambiar VLAN."
+                    min={1}
+                    max={4094}
+                    value={fieldCfg.vlan === "" ? "" : Number(fieldCfg.vlan)}
+                    onChange={(value) => setFieldCfg((s) => ({ ...s, vlan: String(value) }))}
+                  />
+                  <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                    <Field label="Perfil de subida" value={fieldCfg.upload_profile} onChange={(v) => setFieldCfg((s) => ({ ...s, upload_profile: v }))} />
+                    <Field label="Perfil de bajada" value={fieldCfg.download_profile} onChange={(v) => setFieldCfg((s) => ({ ...s, download_profile: v }))} />
+                    <Field label="Tipo al autorizar" value={fieldCfg.authorize_onu_type} onChange={(v) => setFieldCfg((s) => ({ ...s, authorize_onu_type: v }))} />
+                    <Field label="Tipo para Huawei" value={fieldCfg.change_onu_type} onChange={(v) => setFieldCfg((s) => ({ ...s, change_onu_type: v }))} />
+                    <Field label="Zona" value={fieldCfg.zone} onChange={(v) => setFieldCfg((s) => ({ ...s, zone: v }))} />
+                    <Field label="Modo" value={fieldCfg.onu_mode} onChange={(v) => setFieldCfg((s) => ({ ...s, onu_mode: v }))} />
+                    <Field label="Tipo de PON" value={fieldCfg.pon_type} onChange={(v) => setFieldCfg((s) => ({ ...s, pon_type: v }))} />
+                    <Field label="Canal GPON" value={fieldCfg.gpon_channel} onChange={(v) => setFieldCfg((s) => ({ ...s, gpon_channel: v }))} />
+                  </SimpleGrid>
+                  <Field
+                    label="OLT por defecto"
+                    description="Solo si SmartOLT no informa la OLT al autorizar. Vacío si siempre viene en la respuesta."
+                    value={fieldCfg.default_olt_id}
+                    onChange={(v) => setFieldCfg((s) => ({ ...s, default_olt_id: v }))}
+                  />
+                  <PonPortRulesEditor />
                 </Stack>
               </Paper>
               <Group justify="flex-end">

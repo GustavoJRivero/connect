@@ -9,6 +9,7 @@ import { ConnectionDetailsModal } from "../components/ConnectionDetailsModal";
 import { ClientEditModal } from "../components/ClientEditModal";
 import { ConnectionCreateModal } from "../components/ConnectionCreateModal";
 import { ConnectionEditModal } from "../components/ConnectionEditModal";
+import { OnuSerialFields, onuAuthorizeError, onuAuthorizeFields } from "../components/OnuSerialFields";
 import { IpPoolPicker } from "../components/IpPoolPicker";
 import { ConfirmDialog, ConfirmState } from "../components/ConfirmDialog";
 import { CoverageCheck, CoveragePreview } from "../components/CoverageCheck";
@@ -107,6 +108,8 @@ export default function ClientsPage() {
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [ponSn, setPonSn] = useState("");
+  const [onuHuawei, setOnuHuawei] = useState<boolean | null>(null);
+  const [onuOtherType, setOnuOtherType] = useState("");
   const [planProfile, setPlanProfile] = useState("50M");
   const [serviceAddress, setServiceAddress] = useState("");
   const [location, setLocation] = useState("");
@@ -246,6 +249,12 @@ export default function ClientsPage() {
       setCreateStep(1);
       return;
     }
+    const onuError = onuAuthorizeError(ponSn, onuHuawei, onuOtherType);
+    if (onuError) {
+      setError(onuError);
+      setCreateStep(2);
+      return;
+    }
     setSaving(true);
     try {
       const res = await api.createClient({
@@ -265,6 +274,7 @@ export default function ClientsPage() {
           location: location || null,
           location_url: locationUrl || null,
           pon_sn: ponSn || null,
+          ...onuAuthorizeFields(ponSn, onuHuawei, onuOtherType),
         }],
         provision_mikrotik: true,
       }) as { client?: { id?: number }; id?: number; installation_orders?: { id: number; status: string; nap_name?: string; fiber_meters?: string }[] };
@@ -276,7 +286,7 @@ export default function ClientsPage() {
         return;
       }
       setFullName(""); setDni(""); setCuit(""); setPhone(""); setEmail(""); setAddress("");
-      setServiceAddress(""); setLocation(""); setLocationUrl(""); setCoverage(null); setServerId(String(newestServerId(servers) ?? "")); setIp(""); setIpMode("auto"); setPonSn("");
+      setServiceAddress(""); setLocation(""); setLocationUrl(""); setCoverage(null); setServerId(String(newestServerId(servers) ?? "")); setIp(""); setIpMode("auto"); setPonSn(""); setOnuHuawei(null); setOnuOtherType("");
       const order = res?.installation_orders?.[0];
       let orderMsg = "";
       if (order) {
@@ -394,7 +404,15 @@ export default function ClientsPage() {
                   mode={ipMode}
                   onModeChange={setIpMode}
                 />
-                <Field label="PON SN (opcional)" value={ponSn} onChange={setPonSn} placeholder="ej: HWTC1234ABCD" maxLength={64} />
+                <OnuSerialFields
+                  sn={ponSn}
+                  onSnChange={setPonSn}
+                  huawei={onuHuawei}
+                  onHuaweiChange={setOnuHuawei}
+                  otherType={onuOtherType}
+                  onOtherTypeChange={setOnuOtherType}
+                  label="PON SN (opcional)"
+                />
               </Stack>
             </Stepper.Step>
 

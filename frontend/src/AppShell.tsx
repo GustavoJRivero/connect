@@ -33,6 +33,7 @@ import {
   IconMenu2,
   IconUserShield,
   IconUserCircle,
+  IconHammer,
 } from "@tabler/icons-react";
 import { api, Me, setToken } from "./api";
 import { formatApiError } from "./format";
@@ -271,6 +272,34 @@ export default function AppShell(props: { onLogout: () => void }) {
               </Box>
             );
           })}
+          {me?.is_technician ? (
+            collapsed ? (
+              <Tooltip label="Portal instalador" position="right" withArrow>
+                <ActionIcon
+                  component="a"
+                  href="/instalador"
+                  variant="subtle"
+                  color="gray"
+                  size={40}
+                  radius="md"
+                  aria-label="Portal instalador"
+                  style={{ display: "flex", margin: "0 auto 6px" }}
+                >
+                  <IconHammer size={22} stroke={2} />
+                </ActionIcon>
+              </Tooltip>
+            ) : (
+              <Box mb={2}>
+                <MantineNavLink
+                  component="a"
+                  href="/instalador"
+                  label="Portal instalador"
+                  leftSection={<IconHammer size={20} stroke={2} />}
+                  style={{ borderRadius: "var(--mantine-radius-sm)" }}
+                />
+              </Box>
+            )
+          ) : null}
         </MantineAppShell.Section>
       </MantineAppShell.Navbar>
 

@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Group, Modal, NumberInput, Paper, PasswordInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, ThemeIcon } from "@mantine/core";
-import { IconBarcode, IconKey, IconLock, IconMapPin, IconPlugConnected, IconReceipt, IconRouter, IconUser } from "@tabler/icons-react";
+import { IconKey, IconLock, IconMapPin, IconPlugConnected, IconReceipt, IconRouter, IconUser } from "@tabler/icons-react";
 import { api, newestServerId } from "../api";
 import { Button } from "../ui";
 import { IpPoolPicker } from "./IpPoolPicker";
 import { CoverageCheck, CoveragePreview } from "./CoverageCheck";
+import { OnuSerialFields, onuAuthorizeError, onuAuthorizeFields } from "./OnuSerialFields";
 import { FormSection } from "./FormSection";
 import { formatApiError } from "../format";
 
@@ -33,6 +34,8 @@ export function ConnectionCreateModal(props: {
   const [pppoeUsername, setPppoeUsername] = useState("");
   const [pppoePassword, setPppoePassword] = useState("");
   const [ponSn, setPonSn] = useState("");
+  const [onuHuawei, setOnuHuawei] = useState<boolean | null>(null);
+  const [onuOtherType, setOnuOtherType] = useState("");
   const [billingDay, setBillingDay] = useState<number>(1);
   const [prorateFirstMonth, setProrateFirstMonth] = useState(true);
 
@@ -48,6 +51,8 @@ export function ConnectionCreateModal(props: {
     setPppoeUsername("");
     setPppoePassword("");
     setPonSn("");
+    setOnuHuawei(null);
+    setOnuOtherType("");
     setPlanProfile(props.planOptions?.[0] ?? "50M");
     setBillingDay(1);
     setProrateFirstMonth(true);
@@ -72,6 +77,11 @@ export function ConnectionCreateModal(props: {
       setError("Seleccioná un plan.");
       return;
     }
+    const onuError = onuAuthorizeError(ponSn, onuHuawei, onuOtherType);
+    if (onuError) {
+      setError(onuError);
+      return;
+    }
     setSaving(true);
     try {
       const res = await api.createConnection({
@@ -85,6 +95,7 @@ export function ConnectionCreateModal(props: {
         pppoe_username: pppoeUsername.trim() || null,
         pppoe_password: pppoePassword || null,
         pon_sn: ponSn.trim() || null,
+        ...onuAuthorizeFields(ponSn, onuHuawei, onuOtherType),
         billing_day: billingDay,
         prorate_first_month: prorateFirstMonth,
         provision_mikrotik: true,
@@ -201,13 +212,13 @@ export function ConnectionCreateModal(props: {
                   onChange={(e) => setPppoePassword(e.currentTarget.value)}
                 />
               </SimpleGrid>
-              <TextInput
-                label="PON SN de la ONU"
-                placeholder="ej: HWTC1234ABCD"
-                leftSection={<IconBarcode size={16} />}
-                value={ponSn}
-                onChange={(e) => setPonSn(e.currentTarget.value)}
-                maxLength={64}
+              <OnuSerialFields
+                sn={ponSn}
+                onSnChange={setPonSn}
+                huawei={onuHuawei}
+                onHuaweiChange={setOnuHuawei}
+                otherType={onuOtherType}
+                onOtherTypeChange={setOnuOtherType}
               />
             </FormSection>
 

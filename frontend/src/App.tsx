@@ -9,6 +9,7 @@ import { PortalInvoices } from "./portal/pages/Invoices";
 import { PortalConnection } from "./portal/pages/Connection";
 import { PortalComplaints } from "./portal/pages/Complaints";
 import { PortalNotices } from "./portal/pages/Notices";
+import { InstallerApp } from "./installer/InstallerApp";
 
 function AdminRoot() {
   const [authed, setAuthed] = useState<boolean>(() => Boolean(localStorage.getItem("sc_token")));
@@ -51,9 +52,14 @@ function AdminRoot() {
 }
 
 const ADMIN_BASE = "/4dmin";
+const INSTALLER_BASE = "/instalador";
 
 function isAdminPath(pathname: string): boolean {
   return pathname === ADMIN_BASE || pathname.startsWith(`${ADMIN_BASE}/`);
+}
+
+function isInstallerPath(pathname: string): boolean {
+  return pathname === INSTALLER_BASE || pathname.startsWith(`${INSTALLER_BASE}/`);
 }
 
 // Links viejos (y checkouts de Mercado Pago ya creados) apuntan a /portal/...
@@ -68,6 +74,14 @@ export default function App() {
     return (
       <BrowserRouter basename={ADMIN_BASE}>
         <AdminRoot />
+      </BrowserRouter>
+    );
+  }
+
+  if (isInstallerPath(window.location.pathname)) {
+    return (
+      <BrowserRouter basename={INSTALLER_BASE}>
+        <InstallerApp />
       </BrowserRouter>
     );
   }
