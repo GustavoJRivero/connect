@@ -6,6 +6,7 @@ import { formatApiError, formatArcaMessage } from "../format";
 import { notifySuccess } from "../notify";
 import { ConfirmDialog, ConfirmState } from "../components/ConfirmDialog";
 import { PonPortRulesEditor } from "../components/PonPortRulesEditor";
+import { ParamsTab } from "../components/AccountingParams";
 import {
   ActionIcon,
   Alert,
@@ -35,6 +36,7 @@ import {
   IconCash,
   IconFileInvoice,
   IconCertificate,
+  IconReceiptTax,
   IconMail,
   IconMapPin,
   IconRouter,
@@ -93,6 +95,7 @@ type SectionId =
   | "automation"
   | "issuer"
   | "fiscal"
+  | "taxes"
   | "smtp"
   | "maps"
   | "smartolt"
@@ -155,6 +158,7 @@ const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "services", label: "Servicios", hint: "Perfil de corte Mikrotik" },
   { id: "issuer", label: "Emisor PDF", hint: "Datos que salen en la factura" },
   { id: "fiscal", label: "ARCA", hint: "CUIT, certificados y CAE" },
+  { id: "taxes", label: "Impuestos", hint: "IIBB y alícuotas de IVA" },
   { id: "mp", label: "Mercado Pago", hint: "Cobro desde el portal del cliente" },
   { id: "smtp", label: "Correo", hint: "Envío de facturas por email" },
   { id: "maps", label: "Maps", hint: "API de cobertura y reservas NAP" },
@@ -169,6 +173,7 @@ const SECTION_ICONS: Record<SectionId, React.ComponentType<{ size?: number | str
   services: IconPlugConnected,
   issuer: IconFileInvoice,
   fiscal: IconCertificate,
+  taxes: IconReceiptTax,
   mp: IconCreditCard,
   smtp: IconMail,
   maps: IconMapPin,
@@ -516,8 +521,8 @@ export default function SettingsPage() {
     try {
       await api.putSettings({
         "billing.due_days": billing.due_days ?? "10",
-        "billing.mode": billing.mode ?? "GLOBAL",
         "billing.global_day": billing.global_day ?? "1",
+        "billing.mode": "HYBRID",
       });
       notifySuccess("Cobranza guardada.");
       setSection(null);
@@ -902,17 +907,14 @@ export default function SettingsPage() {
     });
   }
 
-  const isIndividual = billing.mode === "INDIVIDUAL";
   const current = SECTIONS.find((s) => s.id === section) ?? null;
   const arcaView = arcaStatusView(afipStatus);
 
   const tileSummary: Record<SectionId, { line: string; tone: "green" | "yellow" | "gray" | "red" | "lilac"; badge: string }> = {
     billing: {
-      line: isIndividual
-        ? "Facturación individual"
-        : `Global · día ${billing.global_day || "1"} · vence ${billing.due_days || "10"}d`,
+      line: `Día ${billing.global_day || "1"} · vence ${billing.due_days || "10"}d`,
       tone: "lilac",
-      badge: isIndividual ? "Individual" : "Global",
+      badge: `Día ${billing.global_day || "1"}`,
     },
     automation: {
       line: [
@@ -938,6 +940,11 @@ export default function SettingsPage() {
       badge: afipEnabled
         ? (arcaCertReady && arcaKeyReady ? "Certificados listos" : "Faltan certificados")
         : "Sin CAE",
+    },
+    taxes: {
+      line: "IIBB Chaco y alícuotas de IVA",
+      tone: "lilac",
+      badge: "Parámetros",
     },
     mp: {
       line: mpTokenReady && mp.public_key.trim()
@@ -1069,44 +1076,19 @@ export default function SettingsPage() {
 
           {section === "billing" ? (
             <Stack gap="lg">
-              <div>
-                <Text size="sm" fw={500} mb={6}>Modo de facturación</Text>
-                <SegmentedControl
-                  value={billing.mode ?? "GLOBAL"}
-                  onChange={(v) => setBilling((b) => ({ ...b, mode: v }))}
-                  data={[
-                    { label: "Global (mismo día)", value: "GLOBAL" },
-                    { label: "Individual (por conexión)", value: "INDIVIDUAL" },
-                  ]}
-                />
-                <Text size="xs" c="dimmed" mt={6}>
-                  {isIndividual
-                    ? "Cada conexión se factura en su propio día, en la ficha del cliente."
-                    : "Todas las conexiones se facturan el mismo día del mes."}
-                </Text>
-              </div>
-
               <Grid>
                 <Grid.Col span={{ base: 12, sm: 6 }}>
-                  {isIndividual ? (
-                    <Alert variant="light" color="violet" title="Modo individual">
-                      <Text size="sm">El día de facturación se edita en cada conexión del cliente.</Text>
-                    </Alert>
-                  ) : (
-                    <NumberInput
-                      label="Día global de facturación"
-                      description="Día del mes (1–28)."
-                      value={Number(billing.global_day) || 1}
-                      onChange={(v) => setBilling((b) => ({ ...b, global_day: String(v) }))}
-                      min={1}
-                      max={28}
-                    />
-                  )}
+                  <NumberInput
+                    label="Día global de facturación"
+                    value={Number(billing.global_day) || 1}
+                    onChange={(v) => setBilling((b) => ({ ...b, global_day: String(v) }))}
+                    min={1}
+                    max={28}
+                  />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, sm: 6 }}>
                   <NumberInput
                     label="Días de vencimiento"
-                    description="Desde la emisión hasta el vencimiento."
                     value={Number(billing.due_days) || 10}
                     onChange={(v) => setBilling((b) => ({ ...b, due_days: String(v || 10) }))}
                     min={0}
@@ -1445,6 +1427,15 @@ export default function SettingsPage() {
               <Group justify="space-between" mt="xs">
                 <Button variant="ghost" onClick={() => setSection(null)}>Cerrar</Button>
                 {saveButton("fiscal", "Guardar ARCA")}
+              </Group>
+            </Stack>
+          ) : null}
+
+          {section === "taxes" ? (
+            <Stack gap="lg">
+              <ParamsTab canEdit={canEditSettings} />
+              <Group justify="flex-start">
+                <Button variant="ghost" onClick={() => setSection(null)}>Cerrar</Button>
               </Group>
             </Stack>
           ) : null}

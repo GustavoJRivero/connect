@@ -60,6 +60,8 @@ services:
       PORTAL_PUBLIC_URL: ${PORTAL_PUBLIC_URL:-}
     volumes:
       - ./secrets:/app/secrets:ro
+      # Comprobantes de gastos (imágenes comprimidas): persisten entre deploys.
+      - uploads_data:/app/data/uploads
     networks:
       - internal
 
@@ -93,6 +95,7 @@ services:
 
 volumes:
   mysql_data:
+  uploads_data:
   caddy_data:
   caddy_config:
 

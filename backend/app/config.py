@@ -82,6 +82,8 @@ def get_config() -> dict:
         "SQLALCHEMY_DATABASE_URI": database_url,
         "SQLALCHEMY_TRACK_MODIFICATIONS": False,
         "MAX_CONTENT_LENGTH": int(os.getenv("MAX_CONTENT_LENGTH", str(50 * 1024 * 1024))),
+        # Archivos subidos (comprobantes de gastos). En Docker es un volumen persistente.
+        "UPLOADS_DIR": os.getenv("UPLOADS_DIR", "/app/data/uploads").strip() or "/app/data/uploads",
         # AFIP
         "AFIP_ENV": os.getenv("AFIP_ENV", "HOMOLOGACION"),
         "AFIP_CUIT": os.getenv("AFIP_CUIT"),

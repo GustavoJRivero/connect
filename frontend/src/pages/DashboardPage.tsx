@@ -287,7 +287,7 @@ export default function DashboardPage() {
             <Card.Section withBorder inheritPadding py="sm">
               <Group justify="space-between" wrap="nowrap">
                 <Title order={5}>Últimas transacciones (pagos)</Title>
-                <Anchor component={Link} to="/payments" size="sm">
+                <Anchor component={Link} to="/cashbox?tab=pagos" size="sm">
                   Ver todos →
                 </Anchor>
               </Group>

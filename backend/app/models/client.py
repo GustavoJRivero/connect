@@ -16,6 +16,10 @@ class Client(db.Model):
     # Factura A o B (ver afip.util.IVA_CONDITION_LABELS).
     iva_condition = db.Column(db.SmallInteger, nullable=False, default=5)
 
+    # Si está activo, el ciclo automático emite Factura A/B (con CAE si ARCA está
+    # configurado) en lugar del comprobante X. El tipo A/B sale de iva_condition.
+    auto_fiscal_invoice = db.Column(db.Boolean, nullable=False, default=False)
+
     # Datos básicos (titular)
     full_name = db.Column(db.String(200), nullable=False)  # o razón social
     dni = db.Column(db.String(32), nullable=True, unique=True, index=True)  # persona

@@ -38,6 +38,26 @@ def _pool_error_response(e: PoolError):
     status = 400 if e.code in ("ip_invalid", "ip_already_taken") else 409
     return jsonify(payload), status
 
+
+def _parse_billing_day(raw) -> int | None:
+    """None = hereda día global. 1–28 = override. Lanza ValueError si es inválido."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        s = raw.strip().lower()
+        if s in ("", "null", "none", "global"):
+            return None
+        raw = s
+    if raw is False:
+        return None
+    try:
+        day = int(raw)
+    except (TypeError, ValueError) as e:
+        raise ValueError("invalid_billing_day") from e
+    if day < 1 or day > 28:
+        raise ValueError("invalid_billing_day")
+    return day
+
 bp = Blueprint("connections", __name__, url_prefix="/api/connections")
 
 
@@ -100,6 +120,8 @@ def _conn_to_dict(x: Connection) -> dict:
         "ip_is_fixed": bool(getattr(x, "ip_is_fixed", False)),
         "pon_sn": getattr(x, "pon_sn", None),
         "onu_authorize_type": getattr(x, "onu_authorize_type", None),
+        "billing_day": getattr(x, "billing_day", None),
+        "prorate_first_month": bool(getattr(x, "prorate_first_month", True)),
         "last_uptime": getattr(x, "last_uptime", None),
         "last_connected_at": _iso(getattr(x, "last_connected_at", None)),
         "last_disconnected_at": _iso(getattr(x, "last_disconnected_at", None)),
@@ -329,9 +351,10 @@ def create_connection():
         client.status = "ACTIVE"
         client.is_active = True
 
-    billing_day = int(data.get("billing_day", 1))
-    if billing_day < 1 or billing_day > 28:
-        billing_day = 1
+    try:
+        billing_day = _parse_billing_day(data.get("billing_day")) if "billing_day" in data else None
+    except ValueError:
+        return jsonify({"error": "invalid_billing_day", "message": "El día de facturación debe ser 1–28 o vacío (día global)."}), 400
     prorate = data.get("prorate_first_month", True)
     if not isinstance(prorate, bool):
         prorate = str(prorate).lower() not in ("0", "false", "no")
@@ -482,6 +505,19 @@ def update_connection(connection_id: int):
         # Si estaba ACTIVE, el profile en MT debería quedar igual al plan
         if x.status == "ACTIVE":
             x.mikrotik_profile = plan_profile
+
+    if "billing_day" in data:
+        try:
+            x.billing_day = _parse_billing_day(data.get("billing_day"))
+        except ValueError:
+            return jsonify({"error": "invalid_billing_day", "message": "El día de facturación debe ser 1–28 o vacío (día global)."}), 400
+
+    if "prorate_first_month" in data:
+        prorate = data.get("prorate_first_month")
+        if isinstance(prorate, bool):
+            x.prorate_first_month = prorate
+        else:
+            x.prorate_first_month = str(prorate).lower() not in ("0", "false", "no")
 
     db.session.commit()
 

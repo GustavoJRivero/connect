@@ -23,7 +23,13 @@ from .queue import (
     JOB_MT_UPDATE_PPP_PROFILE,
     JOB_MT_DELETE_PPP_PROFILE,
     JOB_BILLING_UPDATE_CLIENT_SERVICES,
+    JOB_INVOICE_CONVERT_X_TO_B,
 )
+
+LONG_JOB_TYPES = {JOB_INVOICE_CONVERT_X_TO_B}
+# Lote masivo X→B (puede pegarle a ARCA por cada cliente del lote).
+LONG_JOB_TIMEOUT_SECONDS = 600
+LONG_STUCK_RUNNING_SECONDS = 620
 
 
 def _get_server_from_job(j: Job):
@@ -85,6 +91,15 @@ def _execute_job(app: Flask, j: Job) -> Dict[str, Any]:
         from ..billing.service_status import update_client_services
         result = update_client_services(int(payload["client_id"]))
         return result
+
+    if j.job_type == JOB_INVOICE_CONVERT_X_TO_B:
+        _require_keys(payload, ["invoice_ids"], j.job_type)
+        from ..billing.convert_x_to_b import convert_batch_x_to_b
+
+        return convert_batch_x_to_b(
+            invoice_ids=list(payload["invoice_ids"] or []),
+            issue=bool(payload.get("issue", True)),
+        )
 
     server = _get_server_from_job(j)
     if not server:
@@ -191,10 +206,15 @@ def _claim_one_job() -> Job:
     return j
 
 
+def _job_timeout_seconds(j: Job) -> int:
+    return LONG_JOB_TIMEOUT_SECONDS if j.job_type in LONG_JOB_TYPES else JOB_TIMEOUT_SECONDS
+
+
 def _run_job_with_timeout(app: Flask, j: Job):
-    """Ejecuta el job en un hilo; si supera JOB_TIMEOUT_SECONDS se considera timeout."""
+    """Ejecuta el job en un hilo; si supera el timeout se considera timeout."""
     result_holder: list = []
     error_holder: list = []
+    timeout = _job_timeout_seconds(j)
 
     def run():
         with app.app_context():
@@ -206,10 +226,10 @@ def _run_job_with_timeout(app: Flask, j: Job):
 
     th = threading.Thread(target=run, daemon=True)
     th.start()
-    th.join(timeout=JOB_TIMEOUT_SECONDS)
+    th.join(timeout=timeout)
     if th.is_alive():
         # Timeout: el hilo sigue corriendo pero dejamos de esperar
-        raise TimeoutError(f"timeout: sin respuesta en {JOB_TIMEOUT_SECONDS} segundos")
+        raise TimeoutError(f"timeout: sin respuesta en {timeout} segundos")
     if error_holder:
         raise error_holder[0]
     if not result_holder:
@@ -222,15 +242,18 @@ PENDING_STUCK_MINUTES = 2
 
 
 def _recover_stuck_running():
-    """Vuelve a PENDING los jobs RUNNING que llevan más de STUCK_RUNNING_SECONDS (worker murió o timeout no actualizó)."""
+    """Vuelve a PENDING los jobs RUNNING colgados (worker murió o timeout no actualizó)."""
     now = _now()
-    cutoff = now - timedelta(seconds=STUCK_RUNNING_SECONDS)
-    stuck = (
+    running = (
         Job.query.filter(Job.status == "RUNNING")
         .filter(Job.locked_at.isnot(None))
-        .filter(Job.locked_at < cutoff)
         .all()
     )
+    stuck = []
+    for j in running:
+        limit = LONG_STUCK_RUNNING_SECONDS if j.job_type in LONG_JOB_TYPES else STUCK_RUNNING_SECONDS
+        if j.locked_at and j.locked_at < now - timedelta(seconds=limit):
+            stuck.append(j)
     for j in stuck:
         j.status = "PENDING"
         j.locked_at = None

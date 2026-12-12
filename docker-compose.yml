@@ -68,6 +68,8 @@ services:
       # MIKROTIK_PROD_HOSTS: "10.0.0.1"
     volumes:
       - ./backend/secrets:/app/secrets:ro
+      # Comprobantes de gastos (imágenes comprimidas): persisten entre rebuilds.
+      - uploads_data:/app/data/uploads
 
   frontend:
     build:
@@ -83,3 +85,4 @@ services:
 
 volumes:
   mysql_data:
+  uploads_data:

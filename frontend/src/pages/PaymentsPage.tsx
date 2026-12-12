@@ -4,7 +4,6 @@ import { api } from "../api";
 import { Button, MutedBadge } from "../ui";
 import { ClientSelect } from "../components/ClientSelect";
 import { PaymentModal } from "../components/PaymentModal";
-import { BillingStatusCard } from "./BillingPage";
 import { useCan } from "../auth";
 import { formatApiError, fmtMoney, paymentMethodLabel, todayISO, firstOfMonthISO, lastOfMonthISO } from "../format";
 import { fmtDate } from "../datetime";
@@ -45,14 +44,13 @@ type RangePreset = "today" | "month" | "year" | "all";
 export default function PaymentsPage() {
   const can = useCan();
   const canRegister = can("payments", "edit");
-  const canViewBilling = can("billing", "view");
   const [items, setItems] = useState<PaymentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [range, setRange] = useState<RangePreset>("all");
+  const [from, setFrom] = useState(() => todayISO());
+  const [to, setTo] = useState(() => todayISO());
+  const [range, setRange] = useState<RangePreset>("today");
   const [filterClientId, setFilterClientId] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -118,8 +116,6 @@ export default function PaymentsPage() {
           await reload();
         }}
       />
-
-      {canViewBilling ? <BillingStatusCard /> : null}
 
       {error ? (
         <Alert color="red" title="Error" withCloseButton onClose={() => setError(null)}>

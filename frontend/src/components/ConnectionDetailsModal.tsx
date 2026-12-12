@@ -7,7 +7,7 @@ import { fmtDateTime } from "../datetime";
 
 export function ConnectionDetailsModal(props: {
   open: boolean;
-  connection: { id: number; pppoe_name?: string; plan_profile?: string; status?: string; server_name?: string; server_id?: number; ip?: string; pon_sn?: string; last_uptime?: string; last_connected_at?: string; last_disconnected_at?: string } | null;
+  connection: { id: number; pppoe_name?: string; plan_profile?: string; status?: string; server_name?: string; server_id?: number; ip?: string; pon_sn?: string; billing_day?: number | null; last_uptime?: string; last_connected_at?: string; last_disconnected_at?: string } | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -65,6 +65,10 @@ export function ConnectionDetailsModal(props: {
             <MutedBadge tone={connectionStatusTone(conn?.status)} size="sm">{connectionStatusLabel(conn?.status)}</MutedBadge>
           </Group>
           <Text size="sm" c="dimmed">Server: {conn?.server_name ?? conn?.server_id ?? "-"}</Text>
+          <Text size="sm" c="dimmed" mt={4}>
+            Cobranza:{" "}
+            {conn?.billing_day != null ? `día ${conn.billing_day} (propio)` : "día global"}
+          </Text>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 6 }}>
           <Text size="sm" c="dimmed">IP: {conn?.ip ?? "-"}</Text>

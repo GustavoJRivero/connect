@@ -13,8 +13,7 @@ from ..models.plan import Plan
 from ..models.setting import Setting
 from ..models.billing_run import BillingRun
 from ..timezone import iso_utc, today_local
-from ..billing.allocate import _next_cbte_number
-from ..billing.engine import AUTO_INVOICE_TYPE
+from ..billing.engine import _issue_auto_invoice, invoice_type_for_client
 
 bp = Blueprint("billing", __name__, url_prefix="/api/billing")
 
@@ -42,26 +41,66 @@ def _plan_price(profile: str) -> Decimal:
 @bp.get("/status")
 @jwt_required(optional=True)
 def billing_status():
-    """Estado general de facturación: modo, último run, stats."""
-    mode = (_get_setting("billing.mode", "GLOBAL") or "GLOBAL").upper()
+    """Estado de facturación del período (por defecto: mes actual, por issue_date)."""
+    import calendar
+
     try:
         global_day = max(1, min(28, int(_get_setting("billing.global_day", "1"))))
     except (ValueError, TypeError):
         global_day = 1
     due_days = int(_get_setting("billing.due_days", "10") or "10")
+    overrides = Connection.query.filter(Connection.billing_day.isnot(None)).count()
 
     today = today_local()
-    active_connections = Connection.query.filter_by(status="ACTIVE").count()
-    cut_connections = Connection.query.filter_by(status="CUT").count()
-    overdue_invoices = (
-        Invoice.query
-        .filter(Invoice.status.in_(["ISSUED"]))
-        .filter(Invoice.due_date.isnot(None))
-        .filter(Invoice.due_date < today)
-        .filter(Invoice.paid_total < Invoice.total)
-        .count()
+    from_raw = (request.args.get("from") or "").strip()
+    to_raw = (request.args.get("to") or "").strip()
+    period_raw = (request.args.get("period") or "").strip()
+
+    if from_raw or to_raw:
+        try:
+            period_start = date.fromisoformat(from_raw) if from_raw else date(today.year, today.month, 1)
+            period_end = (
+                date.fromisoformat(to_raw)
+                if to_raw
+                else date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
+            )
+        except ValueError:
+            return jsonify({"error": "invalid_period", "message": "Fechas inválidas (YYYY-MM-DD)."}), 400
+        if period_end < period_start:
+            return jsonify({"error": "invalid_period", "message": "La fecha hasta no puede ser anterior a desde."}), 400
+        year, month = period_start.year, period_start.month
+    else:
+        year, month = today.year, today.month
+        if period_raw:
+            try:
+                y_str, m_str = period_raw.split("-", 1)
+                year, month = int(y_str), int(m_str)
+                if month < 1 or month > 12:
+                    raise ValueError("bad month")
+            except (TypeError, ValueError):
+                return jsonify({"error": "invalid_period", "message": "Usá período YYYY-MM."}), 400
+        period_start = date(year, month, 1)
+        period_end = date(year, month, calendar.monthrange(year, month)[1])
+
+    base_inv = (
+        Invoice.query.filter(Invoice.is_deleted.is_(False), Invoice.status != "VOID")
+        .filter(Invoice.issue_date >= period_start)
+        .filter(Invoice.issue_date <= period_end)
     )
-    draft_invoices = Invoice.query.filter_by(status="DRAFT").count()
+    invoices_x = base_inv.filter(Invoice.invoice_type == "X").count()
+    invoices_fiscal = base_inv.filter(Invoice.invoice_type.in_(("A", "B"))).count()
+    invoices_total = invoices_x + invoices_fiscal
+    # Pagadas: estado PAID o emitidas con saldo cubierto
+    invoices_paid = base_inv.filter(
+        db.or_(
+            Invoice.status == "PAID",
+            db.and_(Invoice.status == "ISSUED", Invoice.paid_total >= Invoice.total, Invoice.total > 0),
+        )
+    ).count()
+    invoices_pending = base_inv.filter(
+        Invoice.status == "ISSUED",
+        Invoice.paid_total < Invoice.total,
+    ).count()
 
     last_run = BillingRun.query.order_by(BillingRun.created_at.desc()).first()
     last_run_data = None
@@ -78,13 +117,18 @@ def billing_status():
         }
 
     return jsonify({
-        "mode": mode,
+        "mode": "HYBRID",
         "global_day": global_day,
         "due_days": due_days,
-        "active_connections": active_connections,
-        "cut_connections": cut_connections,
-        "overdue_invoices": overdue_invoices,
-        "draft_invoices": draft_invoices,
+        "billing_day_overrides": overrides,
+        "period": f"{year:04d}-{month:02d}",
+        "period_start": period_start.isoformat(),
+        "period_end": period_end.isoformat(),
+        "invoices_total": invoices_total,
+        "invoices_x": invoices_x,
+        "invoices_fiscal": invoices_fiscal,
+        "invoices_paid": invoices_paid,
+        "invoices_pending": invoices_pending,
         "last_run": last_run_data,
     })
 
@@ -145,24 +189,29 @@ def generate_monthly_invoices():
         plan = Plan.query.filter_by(profile=x.plan_profile).first()
         description = f"Servicio Internet - {plan.name}" if plan else f"Servicio Internet ({x.plan_profile})"
 
+        itype = invoice_type_for_client(client)
         inv = Invoice(
             client_id=client.id,
             connection_id=x.id,
-            invoice_type=AUTO_INVOICE_TYPE,
+            invoice_type=itype,
             issuer_cuit=str(issuer["cuit"]),
             point_of_sale=int(issuer["point_of_sale"]),
             iva_condition=client.iva_condition,
             issue_date=issue_date,
             due_date=due_date,
             total=total,
-            status="ISSUED" if issue else "DRAFT",
+            status="DRAFT",
             description=description,
         )
-        if issue:
-            inv.cbte_number = _next_cbte_number(
-                point_of_sale=inv.point_of_sale, invoice_type=AUTO_INVOICE_TYPE
-            )
         db.session.add(inv)
+        db.session.flush()
+        if issue:
+            try:
+                _issue_auto_invoice(inv, client)
+            except Exception as e:
+                errors.append({"connection_id": x.id, "error": str(e)})
+                db.session.rollback()
+                continue
         created += 1
 
     db.session.commit()

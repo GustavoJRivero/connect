@@ -20,7 +20,7 @@ import { useCan } from "../auth";
 import { formatApiError, fmtMoney, connectionStatusLabel, complaintStatusLabel, paymentMethodLabel } from "../format";
 import { fmtDate } from "../datetime";
 import { notifySuccess, notifyError } from "../notify";
-import { Grid, Table, Alert, Group, Stack, TextInput, Select, Text, Anchor, Pagination, Tabs, ActionIcon, Tooltip, Menu, Skeleton, Box, Divider, Stepper, Avatar, SimpleGrid, Modal, UnstyledButton, Paper, SegmentedControl } from "@mantine/core";
+import { Grid, Table, Alert, Group, Stack, TextInput, Select, Switch, Text, Anchor, Pagination, Tabs, ActionIcon, Tooltip, Menu, Skeleton, Box, Divider, Stepper, Avatar, SimpleGrid, Modal, UnstyledButton, Paper, SegmentedControl } from "@mantine/core";
 import { IconDots, IconFileTypePdf, IconMail, IconArrowLeft, IconCash, IconTrash, IconFileCheck, IconBrandWhatsapp, IconMapPin, IconPencil, IconPlugConnectedX, IconRestore, IconAlertTriangle, IconRefresh } from "@tabler/icons-react";
 
 type SortCol = "id" | "full_name" | "dni" | "address" | "phone" | "email" | "debt_total" | "services_status" | "connections_count";
@@ -53,6 +53,8 @@ type ConnectionDetailsData = {
   server_name?: string;
   server_id?: number;
   ip?: string;
+  pon_sn?: string;
+  billing_day?: number | null;
   last_uptime?: string;
   last_connected_at?: string;
   last_disconnected_at?: string;
@@ -101,6 +103,7 @@ export default function ClientsPage() {
   const [saving, setSaving] = useState(false);
   const [kind, setKind] = useState<"PERSON" | "COMPANY">("PERSON");
   const [ivaCondition, setIvaCondition] = useState<string>("5");
+  const [autoFiscal, setAutoFiscal] = useState(false);
   const [fullName, setFullName] = useState("");
   const [dni, setDni] = useState("");
   const [cuit, setCuit] = useState("");
@@ -260,9 +263,10 @@ export default function ClientsPage() {
       const res = await api.createClient({
         kind,
         iva_condition: Number(ivaCondition),
+        auto_fiscal_invoice: autoFiscal,
         full_name: fullName,
         dni: kind === "PERSON" ? dni || null : null,
-        cuit: kind === "COMPANY" ? cuit || null : null,
+        cuit: (kind === "COMPANY" || autoFiscal || cuit) ? (cuit || null) : null,
         phone: phone || null,
         email: email || null,
         address: address || null,
@@ -364,7 +368,6 @@ export default function ClientsPage() {
               {kind === "PERSON" ? <Field label="DNI" required value={dni} onChange={setDni} maxLength={32} /> : <Field label="CUIT" required value={cuit} onChange={setCuit} maxLength={32} />}
               <Select
                 label="Condición frente al IVA"
-                description="Determina si corresponde Factura A o B ante ARCA."
                 value={ivaCondition}
                 onChange={(v) => setIvaCondition(v || "5")}
                 data={[
@@ -374,6 +377,15 @@ export default function ClientsPage() {
                   { value: "5", label: "Consumidor Final (Factura B)" },
                 ]}
               />
+              <Switch
+                mt="sm"
+                label="Facturación fiscal automática"
+                checked={autoFiscal}
+                onChange={(e) => setAutoFiscal(e.currentTarget.checked)}
+              />
+              {autoFiscal && kind === "PERSON" ? (
+                <Field label="CUIT (requerido para Factura A)" value={cuit} onChange={setCuit} maxLength={32} />
+              ) : null}
               <Grid><Grid.Col span={{ base: 12, md: 6 }}><Field label="Tel/Cel" required value={phone} onChange={setPhone} maxLength={50} /></Grid.Col><Grid.Col span={{ base: 12, md: 6 }}><Field label="Email" value={email} onChange={setEmail} maxLength={200} /></Grid.Col></Grid>
               <Field label="Dirección (facturación / principal)" required value={address} onChange={setAddress} maxLength={255} />
             </Stepper.Step>
@@ -966,7 +978,26 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
     });
   }
 
-  const connections = (client?.connections ?? []) as { id: number; pppoe_name?: string; server_name?: string; ip?: string; plan_profile?: string; service_address?: string; status?: string }[];
+  const connections = (client?.connections ?? []) as {
+    id: number;
+    pppoe_name?: string;
+    server_name?: string;
+    server_id?: number;
+    ip?: string;
+    plan_profile?: string;
+    service_address?: string;
+    status?: string;
+    billing_day?: number | null;
+    pon_sn?: string;
+    pppoe_username?: string;
+    pppoe_password?: string;
+    location?: string;
+    onu_authorize_type?: string | null;
+    prorate_first_month?: boolean;
+    last_uptime?: string;
+    last_connected_at?: string;
+    last_disconnected_at?: string;
+  }[];
   const doc = fmtDoc(client?.kind, client?.dni, client?.cuit);
   const sortedConnections = sortDetailRows(connections, connSort, {
     id: (c) => c.id,
@@ -1153,6 +1184,11 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                         />
                         <Text size="md" c="dimmed">{serviceState.label}</Text>
                       </Group>
+                      {client.auto_fiscal_invoice ? (
+                        <MutedBadge size="sm" tone="lilac">
+                          Fiscal {([1, 6].includes(Number(client.iva_condition)) ? "A" : "B")}
+                        </MutedBadge>
+                      ) : null}
                     </Group>
                   </div>
                 </Group>
@@ -1273,6 +1309,7 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                       <SortQuietTh col="server" sort={connSort} onSort={setConnSort}>Servidor</SortQuietTh>
                       <SortQuietTh col="ip" sort={connSort} onSort={setConnSort}>IP</SortQuietTh>
                       <SortQuietTh col="plan" sort={connSort} onSort={setConnSort}>Plan</SortQuietTh>
+                      <QuietTh>Cobranza</QuietTh>
                       <SortQuietTh col="address" sort={connSort} onSort={setConnSort}>Domicilio</SortQuietTh>
                       <SortQuietTh col="status" sort={connSort} onSort={setConnSort}>Estado</SortQuietTh>
                       <QuietTh>Acciones</QuietTh>
@@ -1306,6 +1343,15 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                             </MutedBadge>
                           ) : (
                             <Text size="sm" c="dimmed">—</Text>
+                          )}
+                        </Table.Td>
+                        <Table.Td>
+                          {conn.billing_day != null ? (
+                            <Tooltip label="Día de facturación propio">
+                              <MutedBadge size="lg" tone="lilac">Día {conn.billing_day}</MutedBadge>
+                            </Tooltip>
+                          ) : (
+                            <Text size="sm" c="dimmed">Global</Text>
                           )}
                         </Table.Td>
                         <Table.Td>{conn.service_address ?? "-"}</Table.Td>
