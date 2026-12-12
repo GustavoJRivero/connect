@@ -1,7 +1,7 @@
 import React from "react";
 import { Group, Paper, Stack, Text, ThemeIcon } from "@mantine/core";
 
-export function FormSection(props: { icon: React.ReactNode; title: string; description: string; children: React.ReactNode }) {
+export function FormSection(props: { icon: React.ReactNode; title: string; description?: string; children: React.ReactNode }) {
   return (
     <Paper withBorder radius="md" p="md">
       <Group gap="sm" wrap="nowrap" mb="md">
@@ -10,7 +10,7 @@ export function FormSection(props: { icon: React.ReactNode; title: string; descr
         </ThemeIcon>
         <div>
           <Text fw={600} size="sm">{props.title}</Text>
-          <Text size="xs" c="dimmed">{props.description}</Text>
+          {props.description ? <Text size="xs" c="dimmed">{props.description}</Text> : null}
         </div>
       </Group>
       <Stack gap="sm">{props.children}</Stack>

@@ -24,10 +24,11 @@ export function useCan() {
   return (module: string, action: PermAction = "view") => canDo(me, module, action);
 }
 
-export function RequirePermission(props: { module: string; children: React.ReactNode }) {
+export function RequirePermission(props: { module: string; anyOf?: string[]; children: React.ReactNode }) {
   const me = useMe();
   if (!me) return null;
-  if (!canDo(me, props.module, "view")) {
+  const modules = props.anyOf ?? [props.module];
+  if (!modules.some((m) => canDo(me, m, "view"))) {
     return (
       <Alert color="orange" variant="light" title="Sin acceso">
         Tu rol no tiene permiso para ver esta sección. Pedile a un administrador que te lo habilite.

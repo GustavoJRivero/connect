@@ -26,7 +26,8 @@ class Connection(db.Model):
     plan_profile = db.Column(db.String(64), nullable=False)  # ej: 25M / 50M / 100M / 300M
 
     # Facturación: día del mes (1-28) para cerrar período; prorratear primer mes
-    billing_day = db.Column(db.Integer, nullable=False, default=1)
+    # NULL = usa el día global de Cobranza; 1–28 = override para esta conexión.
+    billing_day = db.Column(db.Integer, nullable=True, default=None)
     prorate_first_month = db.Column(db.Boolean, nullable=False, default=True)
 
     # Estado lógico

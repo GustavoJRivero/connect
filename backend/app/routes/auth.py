@@ -187,7 +187,12 @@ def _issue_session(user: User, verified_by: str = "email_code"):
     log_activity(
         action="LOGIN",
         module="auth",
-        summary="Inició sesión" + (" con código por email" if verified_by == "email_code" else " desde una IP de confianza"),
+        summary=(
+            "Inició sesión con código por email" if verified_by == "email_code"
+            else "Inició sesión con app de autenticación" if verified_by == "totp"
+            else "Inició sesión (sin SMTP, solo contraseña)" if verified_by == "password_only"
+            else "Inició sesión desde una IP de confianza"
+        ),
         user=user,
         status_code=200,
         details={"verified_by": verified_by},
@@ -311,6 +316,11 @@ def login():
         db.session.commit()
         return _challenge_response(challenge.id, "totp")
 
+    # Sin SMTP no hay forma de mandar el código: se ingresa solo con usuario/contraseña.
+    # (Si el usuario tiene TOTP, ya se pidió arriba.)
+    if not smtp_configured():
+        return _issue_session(user, "password_only")
+
     # La contraseña ya está validada, así que acá conviene decir la verdad en vez de
     # mostrar la pantalla del código sin haber mandado nada.
     if not user.email:
@@ -319,12 +329,6 @@ def login():
             "error": "email_missing",
             "message": "Tu usuario no tiene email cargado, así que no podemos enviarte el código. Pedile a un administrador que lo complete.",
         }), 409
-    if not smtp_configured():
-        current_app.logger.error("Login bloqueado: SMTP no configurado")
-        return jsonify({
-            "error": "smtp_unavailable",
-            "message": "El servidor de correo no está configurado, no podemos enviarte el código.",
-        }), 503
     if _too_many_code_sends(user):
         return jsonify({
             "error": "too_many_codes",

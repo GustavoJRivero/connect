@@ -8,7 +8,7 @@ import { formatApiError } from "../format";
 
 export function ConnectionEditModal(props: {
   open: boolean;
-  connection: { id: number; server_id?: number; plan_profile?: string; service_address?: string; location?: string; ip?: string; pppoe_username?: string; pppoe_name?: string; pppoe_password?: string; pon_sn?: string; onu_authorize_type?: string | null; billing_day?: number; prorate_first_month?: boolean } | null;
+  connection: { id: number; server_id?: number; plan_profile?: string; service_address?: string; location?: string; ip?: string; pppoe_username?: string; pppoe_name?: string; pppoe_password?: string; pon_sn?: string; onu_authorize_type?: string | null; billing_day?: number | null; prorate_first_month?: boolean } | null;
   servers: { id: number; name: string; host: string; port: number }[];
   planOptions: string[];
   onClose: () => void;
@@ -28,6 +28,7 @@ export function ConnectionEditModal(props: {
   const [ponSn, setPonSn] = useState("");
   const [onuHuawei, setOnuHuawei] = useState<boolean | null>(null);
   const [onuOtherType, setOnuOtherType] = useState("");
+  const [customBillingDay, setCustomBillingDay] = useState(false);
   const [billingDay, setBillingDay] = useState<number>(1);
   const [prorateFirstMonth, setProrateFirstMonth] = useState(true);
 
@@ -56,7 +57,9 @@ export function ConnectionEditModal(props: {
       setOnuHuawei(null);
       setOnuOtherType("");
     }
-    setBillingDay(conn?.billing_day ?? 1);
+    const hasOverride = conn?.billing_day != null;
+    setCustomBillingDay(hasOverride);
+    setBillingDay(hasOverride ? Number(conn?.billing_day) : 1);
     setProrateFirstMonth(conn?.prorate_first_month ?? true);
   }, [props.open, conn?.id, conn?.server_id, conn?.plan_profile, conn?.service_address, conn?.location, conn?.ip, conn?.pppoe_username, conn?.pppoe_name, conn?.pppoe_password, conn?.pon_sn, conn?.onu_authorize_type, conn?.billing_day, conn?.prorate_first_month]);
 
@@ -86,7 +89,7 @@ export function ConnectionEditModal(props: {
         pppoe_password: pppoePassword || null,
         pon_sn: ponSn.trim() || null,
         ...onuAuthorizeFields(ponSn, onuHuawei, onuOtherType),
-        billing_day: billingDay,
+        billing_day: customBillingDay ? billingDay : null,
         prorate_first_month: prorateFirstMonth,
         sync_mikrotik: true,
       });
@@ -141,27 +144,28 @@ export function ConnectionEditModal(props: {
         label="PON SN (opcional)"
       />
       <Text size="sm" fw={500} mt="md" mb={4}>Facturación</Text>
-      <Grid>
-        <Grid.Col span={6}>
-          <NumberInput
-            label="Día de facturación"
-            description="Día del mes (1-28). Aplica en modo individual."
-            value={billingDay}
-            onChange={(v) => setBillingDay(Number(v) || 1)}
-            min={1}
-            max={28}
-          />
-        </Grid.Col>
-        <Grid.Col span={6}>
-          <Switch
-            label="Prorratear primer mes"
-            description="Cobra proporcional al primer período."
-            checked={prorateFirstMonth}
-            onChange={(e) => setProrateFirstMonth(e.currentTarget.checked)}
-            mt="md"
-          />
-        </Grid.Col>
-      </Grid>
+      <Switch
+        label="Día de facturación propio"
+        checked={customBillingDay}
+        onChange={(e) => setCustomBillingDay(e.currentTarget.checked)}
+        mb="sm"
+      />
+      {customBillingDay ? (
+        <NumberInput
+          label="Día de facturación"
+          value={billingDay}
+          onChange={(v) => setBillingDay(Number(v) || 1)}
+          min={1}
+          max={28}
+          mb="sm"
+          maw={160}
+        />
+      ) : null}
+      <Switch
+        label="Prorratear primer mes"
+        checked={prorateFirstMonth}
+        onChange={(e) => setProrateFirstMonth(e.currentTarget.checked)}
+      />
       <Group justify="flex-end" mt="md">
         <Button variant="default" disabled={saving} onClick={props.onClose}>Cancelar</Button>
         <Button variant="primary" loading={saving} onClick={save}>Guardar</Button>

@@ -11,6 +11,9 @@ from .extensions import db, jwt, migrate
 from .timezone import get_app_tz_name
 from .routes.auth import bp as auth_bp
 from .routes.billing import bp as billing_bp
+from .routes.cashbox import bp as cashbox_bp
+from .routes.accounting import bp as accounting_bp
+from .routes.arca import bp as arca_bp
 from .routes.clients import bp as clients_bp
 from .routes.connections import bp as connections_bp
 from .routes.complaints import bp as complaints_bp
@@ -60,6 +63,9 @@ def create_app() -> Flask:
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(billing_bp)
+    app.register_blueprint(cashbox_bp)
+    app.register_blueprint(accounting_bp)
+    app.register_blueprint(arca_bp)
     app.register_blueprint(clients_bp)
     app.register_blueprint(connections_bp)
     app.register_blueprint(complaints_bp)

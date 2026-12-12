@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir -r requirements.txt gunicorn
 # Copiar código fuente
 COPY . .
 
-RUN mkdir -p /app/data/migration
+RUN mkdir -p /app/data/migration /app/data/uploads
 
 EXPOSE 5001
 

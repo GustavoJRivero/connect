@@ -22,7 +22,6 @@ import {
   IconUsers,
   IconTool,
   IconFileInvoice,
-  IconCreditCard,
   IconServer,
   IconPackage,
   IconClock,
@@ -34,6 +33,8 @@ import {
   IconUserShield,
   IconUserCircle,
   IconHammer,
+  IconCash,
+  IconCalculator,
 } from "@tabler/icons-react";
 import { api, Me, setToken } from "./api";
 import { formatApiError } from "./format";
@@ -45,7 +46,8 @@ import { ProfileModal } from "./components/ProfileModal";
 import ClientsPage from "./pages/ClientsPage";
 import DashboardPage from "./pages/DashboardPage";
 import InvoicesPage from "./pages/InvoicesPage";
-import PaymentsPage from "./pages/PaymentsPage";
+import CashboxPage from "./pages/CashboxPage";
+import AccountingPage from "./pages/AccountingPage";
 import SettingsPage from "./pages/SettingsPage";
 import NetworkPage from "./pages/NetworkPage";
 import PlansPage from "./pages/PlansPage";
@@ -62,7 +64,8 @@ function getPageHeading(pathname: string): { kicker?: string; kickerTo?: string;
   if (path.startsWith("/dashboard")) return { kicker: "Panel", title: "Resumen" };
   if (path.startsWith("/installations")) return { kicker: "Operación", title: "Instalaciones" };
   if (path.startsWith("/invoices")) return { kicker: "Facturación", title: "Facturas" };
-  if (path.startsWith("/payments")) return { kicker: "Facturación", title: "Pagos" };
+  if (path.startsWith("/accounting")) return { kicker: "Facturación", title: "Contabilidad" };
+  if (path.startsWith("/cashbox")) return { kicker: "Facturación", title: "Ingresos y egresos" };
   if (path.startsWith("/network")) return { kicker: "Infraestructura", title: "Red" };
   if (path.startsWith("/plans")) return { kicker: "Infraestructura", title: "Planes" };
   if (path.startsWith("/jobs")) return { kicker: "Sistema", title: "Tareas" };
@@ -78,7 +81,8 @@ const NAV_ITEMS: { to: string; id: string; label: string; icon: React.ComponentT
   { to: "/clients", id: "clients", label: "Clientes", icon: IconUsers },
   { to: "/installations", id: "installations", label: "Instalaciones", icon: IconTool },
   { to: "/invoices", id: "invoices", label: "Facturas", icon: IconFileInvoice },
-  { to: "/payments", id: "payments", label: "Pagos", icon: IconCreditCard },
+  { to: "/cashbox", id: "cashbox", label: "Ingresos y egresos", icon: IconCash },
+  { to: "/accounting", id: "accounting", label: "Contabilidad", icon: IconCalculator },
   { to: "/network", id: "network", label: "Red", icon: IconServer },
   { to: "/plans", id: "plans", label: "Planes", icon: IconPackage },
   { to: "/jobs", id: "jobs", label: "Tareas / Crons", icon: IconClock },
@@ -132,7 +136,10 @@ export default function AppShell(props: { onLogout: () => void }) {
   }, []);
 
   const pageHeading = getPageHeading(loc.pathname);
-  const visibleNav = NAV_ITEMS.filter((t) => canDo(me, t.id, "view"));
+  // "Ingresos y egresos" reúne Pagos (cobros) y Caja: alcanza con cualquiera de los dos permisos.
+  const visibleNav = NAV_ITEMS.filter((t) =>
+    t.id === "cashbox" ? canDo(me, "cashbox", "view") || canDo(me, "payments", "view") : canDo(me, t.id, "view"),
+  );
   const homePath = visibleNav[0]?.to ?? "/dashboard";
   const guard = (module: string, el: React.ReactElement) => <RequirePermission module={module}>{el}</RequirePermission>;
 
@@ -356,9 +363,18 @@ export default function AppShell(props: { onLogout: () => void }) {
               <Route path="/clients/new" element={guard("clients", <ClientsPage />)} />
               <Route path="/clients/:clientId" element={guard("clients", <ClientsPage />)} />
               <Route path="/installations" element={guard("installations", <InstallationsPage />)} />
-              <Route path="/billing" element={<Navigate to="/payments" replace />} />
+              <Route path="/billing" element={<Navigate to="/cashbox?tab=pagos" replace />} />
               <Route path="/invoices" element={guard("invoices", <InvoicesPage />)} />
-              <Route path="/payments" element={guard("payments", <PaymentsPage />)} />
+              <Route path="/payments" element={<Navigate to="/cashbox?tab=pagos" replace />} />
+              <Route
+                path="/cashbox"
+                element={
+                  <RequirePermission module="cashbox" anyOf={["cashbox", "payments"]}>
+                    <CashboxPage />
+                  </RequirePermission>
+                }
+              />
+              <Route path="/accounting" element={guard("accounting", <AccountingPage />)} />
               <Route path="/network" element={guard("network", <NetworkPage />)} />
               <Route path="/network/:serverId" element={guard("network", <NetworkPage />)} />
               <Route path="/plans" element={guard("plans", <PlansPage />)} />

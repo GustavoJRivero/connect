@@ -61,3 +61,8 @@ class Invoice(db.Model):
     cae = db.Column(db.String(32), nullable=True)
     cae_due_date = db.Column(db.Date, nullable=True)
 
+    # Si este comprobante X se consolidó en una Factura A/B, apunta al fiscal resultante.
+    converted_to_invoice_id = db.Column(
+        db.BigInteger, db.ForeignKey("invoices.id"), nullable=True, index=True
+    )
+

@@ -33,6 +33,10 @@ MODULES: list[tuple[str, str, list[str]]] = [
     ("billing", "Cobranza", [VIEW, EDIT]),
     ("invoices", "Facturas", [VIEW, EDIT, DELETE]),
     ("payments", "Pagos", [VIEW, EDIT]),
+    # Gastos e ingresos manuales. Aprobar gastos y el tope diario son solo de administradores.
+    ("cashbox", "Ingresos y egresos", [VIEW, EDIT, DELETE]),
+    # Libro de IVA, saldo y conciliación con ARCA (editar = importar CSV y ajustar el detalle de IVA).
+    ("accounting", "Contabilidad", [VIEW, EDIT]),
     # Credenciales/hosts de red: solo administradores pueden mutarlos.
     ("network", "Red", [VIEW]),
     ("plans", "Planes", [VIEW, EDIT, DELETE]),
@@ -58,6 +62,9 @@ BLUEPRINT_MODULE = {
     "billing": "billing",
     "invoices": "invoices",
     "payments": "payments",
+    "cashbox": "cashbox",
+    "accounting": "accounting",
+    "arca": "accounting",
     "network": "network",
     "plans": "plans",
     "jobs": "jobs",
@@ -76,6 +83,9 @@ _ENTITY = {
     "billing": "facturación",
     "invoices": "factura",
     "payments": "pago",
+    "cashbox": "movimiento de caja",
+    "accounting": "libro de IVA",
+    "arca": "comprobante de ARCA",
     "network": "servidor",
     "plans": "plan",
     "jobs": "tarea",
@@ -94,6 +104,8 @@ _SUB_ACTIONS = {
     "retry": "Reintentó",
     "cancel": "Canceló",
     "confirm": "Confirmó",
+    "approve": "Aprobó",
+    "reject": "Rechazó",
     "retry-check": "Reverificó cobertura de",
     "generate": "Generó",
     "update-services": "Actualizó servicios según",
@@ -134,6 +146,25 @@ ENDPOINT_OVERRIDES: dict[str, Requirement] = {
     "billing.billing_status": ["billing.view", "settings.view"],
     "installations.preview_coverage": ["installations.view", "clients.view"],
     "logs.list_modules": ["logs.view"],
+    # Resolver gastos pendientes y cambiar el tope diario: solo administradores.
+    "cashbox.approve_expense": ["__admin__"],
+    "cashbox.reject_expense": ["__admin__"],
+    "cashbox.update_config": ["__admin__"],
+    "cashbox.create_category": ["__admin__"],
+    "cashbox.update_category": ["__admin__"],
+    "cashbox.delete_category": ["__admin__"],
+    "cashbox.create_recurring": ["__admin__"],
+    "cashbox.update_recurring": ["__admin__"],
+    "cashbox.delete_recurring": ["__admin__"],
+    "cashbox.approve_close": ["__admin__"],
+    "cashbox.reject_close": ["__admin__"],
+    "cashbox.reopen_close": ["__admin__"],
+    # Quitar el saldo de IVA fijado a mano es un DELETE, pero Contabilidad no tiene permiso "eliminar".
+    "accounting.clear_carry": ["accounting.edit"],
+    "accounting.clear_iibb_carry": ["accounting.edit"],
+    # Parámetros de impuestos (IIBB y alícuotas de IVA): se editan en Configuración → Impuestos.
+    "accounting.get_config": ["accounting.view", "settings.view"],
+    "accounting.update_config": ["__admin__"],
 }
 
 

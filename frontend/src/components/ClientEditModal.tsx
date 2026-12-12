@@ -16,7 +16,7 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
-import { IconAddressBook, IconId, IconMail, IconMapPin, IconPhone, IconSettings, IconUser } from "@tabler/icons-react";
+import { IconAddressBook, IconId, IconMail, IconMapPin, IconPhone, IconReceiptTax, IconSettings, IconUser } from "@tabler/icons-react";
 import { api } from "../api";
 import { Button } from "../ui";
 import { formatApiError } from "../format";
@@ -34,12 +34,12 @@ function initials(name: string) {
   return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
 }
 
-function SettingRow(props: { title: string; description: string; checked: boolean; onChange: (v: boolean) => void }) {
+function SettingRow(props: { title: string; description?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <Group justify="space-between" wrap="nowrap" gap="md">
       <div>
         <Text size="sm" fw={500}>{props.title}</Text>
-        <Text size="xs" c="dimmed">{props.description}</Text>
+        {props.description ? <Text size="xs" c="dimmed">{props.description}</Text> : null}
       </div>
       <Switch size="md" checked={props.checked} onChange={(e) => props.onChange(e.currentTarget.checked)} />
     </Group>
@@ -58,6 +58,7 @@ export function ClientEditModal(props: {
   const [client, setClient] = useState<unknown>(null);
   const [kind, setKind] = useState<"PERSON" | "COMPANY">("PERSON");
   const [ivaCondition, setIvaCondition] = useState<string>("5");
+  const [autoFiscal, setAutoFiscal] = useState(false);
   const [fullName, setFullName] = useState("");
   const [dni, setDni] = useState("");
   const [cuit, setCuit] = useState("");
@@ -80,10 +81,11 @@ export function ClientEditModal(props: {
       api.getClientPortal(Number(props.clientId)).catch(() => ({ enabled: false })),
     ])
       .then(([c, portal]: [any, any]) => {
-        const x = c as { kind?: string; iva_condition?: number; full_name?: string; dni?: string; cuit?: string; phone?: string; email?: string; address?: string; is_active?: boolean; portal?: { enabled?: boolean } };
+        const x = c as { kind?: string; iva_condition?: number; auto_fiscal_invoice?: boolean; full_name?: string; dni?: string; cuit?: string; phone?: string; email?: string; address?: string; is_active?: boolean; portal?: { enabled?: boolean } };
         setClient(c);
         setKind((x?.kind ?? "PERSON").toUpperCase() === "COMPANY" ? "COMPANY" : "PERSON");
         setIvaCondition(String(x?.iva_condition ?? 5));
+        setAutoFiscal(Boolean((x as { auto_fiscal_invoice?: boolean })?.auto_fiscal_invoice));
         setFullName(String(x?.full_name ?? ""));
         setDni(String(x?.dni ?? ""));
         setCuit(String(x?.cuit ?? ""));
@@ -110,6 +112,11 @@ export function ClientEditModal(props: {
       setError("Nombre / Razón social es requerido.");
       return;
     }
+    const fiscalLetter = IVA_OPTIONS.find((o) => o.value === ivaCondition)?.invoice;
+    if (autoFiscal && fiscalLetter === "A" && cuit.replace(/\D/g, "").length !== 11) {
+      setError("Para Factura A automática hace falta el CUIT del cliente (11 dígitos).");
+      return;
+    }
     if (portalEnabled && !portalHasAccount && portalPassword.trim().length < 6) {
       setError("Para activar el portal hace falta una contraseña de 6+ caracteres.");
       return;
@@ -119,9 +126,10 @@ export function ClientEditModal(props: {
       await api.updateClient(Number(props.clientId), {
         kind,
         iva_condition: Number(ivaCondition),
+        auto_fiscal_invoice: autoFiscal,
         full_name: fullName.trim(),
         dni: kind === "PERSON" ? (dni.trim() || null) : null,
-        cuit: kind === "COMPANY" ? (cuit.trim() || null) : null,
+        cuit: (kind === "COMPANY" || autoFiscal || cuit.trim()) ? (cuit.trim() || null) : null,
         phone: phone.trim() || null,
         email: email.trim() || null,
         address: address.trim() || null,
@@ -174,11 +182,15 @@ export function ClientEditModal(props: {
 
       {!loading && client ? (
         <Stack gap="md">
-          <Section icon={<IconUser size={20} />} title="Titular" description="Datos fiscales con los que se factura.">
+          <Section icon={<IconUser size={20} />} title="Titular" description="Datos del cliente.">
             <SegmentedControl
               fullWidth
               value={kind}
-              onChange={(v) => { const k = v as "PERSON" | "COMPANY"; setKind(k); if (k === "PERSON") setCuit(""); else setDni(""); }}
+              onChange={(v) => {
+                const k = v as "PERSON" | "COMPANY";
+                setKind(k);
+                if (k === "COMPANY") setDni("");
+              }}
               data={[{ value: "PERSON", label: "Persona" }, { value: "COMPANY", label: "Empresa" }]}
             />
             <TextInput
@@ -188,24 +200,42 @@ export function ClientEditModal(props: {
               onChange={(e) => setFullName(e.currentTarget.value)}
               maxLength={200}
             />
-            <SimpleGrid cols={{ base: 1, sm: 2 }}>
-              <TextInput
-                label={kind === "PERSON" ? "DNI" : "CUIT"}
-                leftSection={<IconId size={16} />}
-                value={kind === "PERSON" ? dni : cuit}
-                onChange={(e) => (kind === "PERSON" ? setDni : setCuit)(e.currentTarget.value)}
-                maxLength={32}
-              />
-              <Select
-                label="Condición frente al IVA"
-                value={ivaCondition}
-                onChange={(v) => setIvaCondition(v || "5")}
-                data={IVA_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-                allowDeselect={false}
-                description={iva ? `Se le emite Factura ${iva.invoice}.` : undefined}
-                inputWrapperOrder={["label", "input", "description"]}
-              />
+            <SimpleGrid cols={{ base: 1, sm: kind === "PERSON" && (autoFiscal || cuit) ? 2 : 1 }}>
+              {kind === "PERSON" ? (
+                <TextInput
+                  label="DNI"
+                  leftSection={<IconId size={16} />}
+                  value={dni}
+                  onChange={(e) => setDni(e.currentTarget.value)}
+                  maxLength={32}
+                />
+              ) : null}
+              {kind === "COMPANY" || autoFiscal || cuit ? (
+                <TextInput
+                  label="CUIT"
+                  withAsterisk={kind === "COMPANY" || (autoFiscal && iva?.invoice === "A")}
+                  leftSection={<IconId size={16} />}
+                  value={cuit}
+                  onChange={(e) => setCuit(e.currentTarget.value)}
+                  maxLength={32}
+                />
+              ) : null}
             </SimpleGrid>
+          </Section>
+
+          <Section icon={<IconReceiptTax size={20} />} title="Facturación fiscal">
+            <SettingRow
+              title="Facturación fiscal automática"
+              checked={autoFiscal}
+              onChange={setAutoFiscal}
+            />
+            <Select
+              label="Condición frente al IVA"
+              value={ivaCondition}
+              onChange={(v) => setIvaCondition(v || "5")}
+              data={IVA_OPTIONS.map((o) => ({ value: o.value, label: `${o.label} · Factura ${o.invoice}` }))}
+              allowDeselect={false}
+            />
           </Section>
 
           <Section icon={<IconAddressBook size={20} />} title="Contacto" description="Para avisos, facturas y visitas técnicas.">

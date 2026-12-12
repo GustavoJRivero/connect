@@ -431,11 +431,13 @@ export const api = {
     const qs = client_id ? `?client_id=${client_id}` : "";
     return request(`/api/invoices${qs}`);
   },
-  listInvoicesPage(params: { client_id?: number; invoice_type?: string; status?: string; limit: number; offset: number }) {
+  listInvoicesPage(params: { client_id?: number; invoice_type?: string; status?: string; from?: string; to?: string; limit: number; offset: number }) {
     const qs = new URLSearchParams();
     if (params.client_id) qs.set("client_id", String(params.client_id));
     if (params.invoice_type) qs.set("invoice_type", params.invoice_type);
     if (params.status) qs.set("status", params.status);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
     qs.set("limit", String(params.limit));
     qs.set("offset", String(params.offset));
     return request(`/api/invoices?${qs.toString()}`);
@@ -445,6 +447,18 @@ export const api = {
   },
   issueInvoice(id: number) {
     return request(`/api/invoices/${id}/issue`, { method: "POST", body: JSON.stringify({}) });
+  },
+  previewConvertXToB(invoice_ids: number[]) {
+    return request("/api/invoices/convert-x-to-b/preview", {
+      method: "POST",
+      body: JSON.stringify({ invoice_ids }),
+    });
+  },
+  enqueueConvertXToB(invoice_ids: number[], issue = true) {
+    return request("/api/invoices/convert-x-to-b", {
+      method: "POST",
+      body: JSON.stringify({ invoice_ids, issue }),
+    });
   },
   deleteInvoice(id: number) {
     return request(`/api/invoices/${id}`, { method: "DELETE" });
@@ -469,6 +483,205 @@ export const api = {
   },
   createPayment(payload: any) {
     return request("/api/payments", { method: "POST", body: JSON.stringify(payload) });
+  },
+
+  // caja y gastos
+  getCashboxConfig() {
+    return request("/api/cashbox/config");
+  },
+  updateCashboxConfig(daily_expense_limit: string) {
+    return request("/api/cashbox/config", { method: "PUT", body: JSON.stringify({ daily_expense_limit }) });
+  },
+  getCashboxSummary(from: string, to: string) {
+    return request(`/api/cashbox/summary?from=${from}&to=${to}`);
+  },
+  getCashboxMovements(from: string, to: string, cashOnly: boolean) {
+    return request(`/api/cashbox/movements?from=${from}&to=${to}&cash_only=${cashOnly ? 1 : 0}`);
+  },
+  listExpenses(
+    opts: {
+      from?: string;
+      to?: string;
+      status?: string;
+      amount_pending?: boolean;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) {
+    const params = new URLSearchParams();
+    if (opts.from) params.set("from", opts.from);
+    if (opts.to) params.set("to", opts.to);
+    if (opts.status) params.set("status", opts.status);
+    if (opts.amount_pending != null) params.set("amount_pending", opts.amount_pending ? "1" : "0");
+    if (opts.limit != null) params.set("limit", String(opts.limit));
+    if (opts.offset != null) params.set("offset", String(opts.offset));
+    const qs = params.toString();
+    return request(`/api/cashbox/expenses${qs ? `?${qs}` : ""}`);
+  },
+  createExpense(fd: FormData) {
+    return requestForm("/api/cashbox/expenses", { method: "POST", body: fd });
+  },
+  fulfillExpense(
+    id: number,
+    payload: { amount: string; payment_method?: string; spent_at?: string; detail?: string },
+  ) {
+    return request(`/api/cashbox/expenses/${id}/fulfill`, { method: "POST", body: JSON.stringify(payload) });
+  },
+  approveExpense(id: number) {
+    return request(`/api/cashbox/expenses/${id}/approve`, { method: "POST", body: "{}" });
+  },
+  rejectExpense(id: number, note: string) {
+    return request(`/api/cashbox/expenses/${id}/reject`, { method: "POST", body: JSON.stringify({ note }) });
+  },
+  deleteExpense(id: number) {
+    return request(`/api/cashbox/expenses/${id}`, { method: "DELETE" });
+  },
+  /** URL temporal (blob) de la imagen del comprobante; hay que liberarla con URL.revokeObjectURL. */
+  expenseReceiptUrl(id: number): Promise<string> {
+    return pdfObjectUrl(`/api/cashbox/expenses/${id}/receipt`);
+  },
+  listCashCategories(opts: { kind?: "EXPENSE" | "INCOME"; all?: boolean } = {}) {
+    const params = new URLSearchParams();
+    if (opts.kind) params.set("kind", opts.kind);
+    if (opts.all) params.set("all", "1");
+    const qs = params.toString();
+    return request(`/api/cashbox/categories${qs ? `?${qs}` : ""}`);
+  },
+  createCashCategory(payload: {
+    name: string;
+    cost_type?: "CF" | "CV" | null;
+    kind: "EXPENSE" | "INCOME";
+    sort_order?: number;
+  }) {
+    return request("/api/cashbox/categories", { method: "POST", body: JSON.stringify(payload) });
+  },
+  updateCashCategory(
+    id: number,
+    payload: Partial<{ name: string; cost_type: "CF" | "CV" | null; kind: "EXPENSE" | "INCOME"; active: boolean; sort_order: number }>,
+  ) {
+    return request(`/api/cashbox/categories/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+  },
+  deleteCashCategory(id: number) {
+    return request(`/api/cashbox/categories/${id}`, { method: "DELETE" });
+  },
+  listCashRecurring(opts: { all?: boolean } = {}) {
+    const params = new URLSearchParams();
+    if (opts.all) params.set("all", "1");
+    const qs = params.toString();
+    return request(`/api/cashbox/recurring${qs ? `?${qs}` : ""}`);
+  },
+  createCashRecurring(payload: {
+    category_id: number;
+    detail: string;
+    payment_method?: string;
+    day_of_month?: number;
+    default_amount?: string;
+  }) {
+    return request("/api/cashbox/recurring", { method: "POST", body: JSON.stringify(payload) });
+  },
+  updateCashRecurring(
+    id: number,
+    payload: Partial<{
+      category_id: number;
+      detail: string;
+      payment_method: string;
+      day_of_month: number;
+      default_amount: string | null;
+      active: boolean;
+    }>,
+  ) {
+    return request(`/api/cashbox/recurring/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+  },
+  deleteCashRecurring(id: number) {
+    return request(`/api/cashbox/recurring/${id}`, { method: "DELETE" });
+  },
+  createManualIncome(payload: {
+    amount: string;
+    method: string;
+    detail: string;
+    received_at?: string;
+    category_id?: number | null;
+  }) {
+    return request("/api/cashbox/incomes", { method: "POST", body: JSON.stringify(payload) });
+  },
+  deleteManualIncome(id: number) {
+    return request(`/api/cashbox/incomes/${id}`, { method: "DELETE" });
+  },
+  listCashCloses(opts: { status?: string; limit?: number; offset?: number } = {}) {
+    const params = new URLSearchParams();
+    if (opts.status) params.set("status", opts.status);
+    if (opts.limit != null) params.set("limit", String(opts.limit));
+    if (opts.offset != null) params.set("offset", String(opts.offset));
+    const qs = params.toString();
+    return request(`/api/cashbox/closes${qs ? `?${qs}` : ""}`);
+  },
+  createCashClose(payload: { from: string; to: string; counted_amount: string; note?: string }) {
+    return request("/api/cashbox/closes", { method: "POST", body: JSON.stringify(payload) });
+  },
+  approveCashClose(id: number) {
+    return request(`/api/cashbox/closes/${id}/approve`, { method: "POST", body: "{}" });
+  },
+  rejectCashClose(id: number, note: string) {
+    return request(`/api/cashbox/closes/${id}/reject`, { method: "POST", body: JSON.stringify({ note }) });
+  },
+  reopenCashClose(id: number) {
+    return request(`/api/cashbox/closes/${id}`, { method: "DELETE" });
+  },
+
+  // contabilidad
+  getVatMonth(month: string) {
+    return request(`/api/accounting/vat?month=${encodeURIComponent(month)}`);
+  },
+  getVatSummary(to: string, months = 12) {
+    return request(`/api/accounting/vat/summary?to=${encodeURIComponent(to)}&months=${months}`);
+  },
+  importArcaCsv(direction: "RECEIVED" | "ISSUED", file: File) {
+    const fd = new FormData();
+    fd.append("direction", direction);
+    fd.append("file", file, file.name);
+    return requestForm("/api/accounting/arca/import", { method: "POST", body: fd });
+  },
+  getArcaReconcile(month: string, direction: "RECEIVED" | "ISSUED") {
+    return request(`/api/accounting/arca/reconcile?month=${encodeURIComponent(month)}&direction=${direction}`);
+  },
+  applyArcaVoucher(id: number, payload: { invoice_type?: string; net_amount?: string; iva_rate?: string; iva_amount?: string } = {}) {
+    return request(`/api/accounting/arca/vouchers/${id}/apply`, { method: "POST", body: JSON.stringify(payload) });
+  },
+  ignoreArcaVoucher(id: number, ignored: boolean, note?: string) {
+    return request(`/api/accounting/arca/vouchers/${id}/ignore`, { method: "POST", body: JSON.stringify({ ignored, note }) });
+  },
+  getAccountingConfig() {
+    return request("/api/accounting/config");
+  },
+  updateAccountingConfig(payload: { iva_rates?: string[]; iibb?: { enabled?: boolean; rate?: string; surcharge?: string } }) {
+    return request("/api/accounting/config", { method: "PUT", body: JSON.stringify(payload) });
+  },
+  getIibbSummary(to: string, months = 12) {
+    return request(`/api/accounting/iibb/summary?to=${encodeURIComponent(to)}&months=${months}`);
+  },
+  setVatCarry(month: string, amount: string, note?: string) {
+    return request("/api/accounting/vat/carry", { method: "PUT", body: JSON.stringify({ month, amount, note }) });
+  },
+  clearVatCarry(month: string) {
+    return request(`/api/accounting/vat/carry?month=${encodeURIComponent(month)}`, { method: "DELETE" });
+  },
+  setIibbCarry(month: string, amount: string, note?: string) {
+    return request("/api/accounting/iibb/carry", { method: "PUT", body: JSON.stringify({ month, amount, note }) });
+  },
+  clearIibbCarry(month: string) {
+    return request(`/api/accounting/iibb/carry?month=${encodeURIComponent(month)}`, { method: "DELETE" });
+  },
+  /** Descarga el libro de IVA (ventas o compras) del mes como CSV. */
+  async downloadVatBook(month: string, book: "sales" | "purchases") {
+    const blob = await requestBlob(`/api/accounting/vat/export?month=${encodeURIComponent(month)}&book=${book}`);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `libro-iva-${book === "sales" ? "ventas" : "compras"}-${month}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   },
 
   // settings
@@ -687,8 +900,13 @@ export const api = {
   },
 
   // billing status
-  getBillingStatus() {
-    return request("/api/billing/status")
+  getBillingStatus(opts?: { period?: string; from?: string; to?: string }) {
+    const qs = new URLSearchParams();
+    if (opts?.period) qs.set("period", opts.period);
+    if (opts?.from) qs.set("from", opts.from);
+    if (opts?.to) qs.set("to", opts.to);
+    const q = qs.toString();
+    return request(`/api/billing/status${q ? `?${q}` : ""}`);
   },
 
   // installations (órdenes de instalación / reservas NAP)

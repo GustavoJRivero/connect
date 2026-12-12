@@ -36,6 +36,7 @@ export function ConnectionCreateModal(props: {
   const [ponSn, setPonSn] = useState("");
   const [onuHuawei, setOnuHuawei] = useState<boolean | null>(null);
   const [onuOtherType, setOnuOtherType] = useState("");
+  const [customBillingDay, setCustomBillingDay] = useState(false);
   const [billingDay, setBillingDay] = useState<number>(1);
   const [prorateFirstMonth, setProrateFirstMonth] = useState(true);
 
@@ -54,6 +55,7 @@ export function ConnectionCreateModal(props: {
     setOnuHuawei(null);
     setOnuOtherType("");
     setPlanProfile(props.planOptions?.[0] ?? "50M");
+    setCustomBillingDay(false);
     setBillingDay(1);
     setProrateFirstMonth(true);
   }, [props.open, props.clientId, props.planOptions]);
@@ -96,7 +98,7 @@ export function ConnectionCreateModal(props: {
         pppoe_password: pppoePassword || null,
         pon_sn: ponSn.trim() || null,
         ...onuAuthorizeFields(ponSn, onuHuawei, onuOtherType),
-        billing_day: billingDay,
+        billing_day: customBillingDay ? billingDay : null,
         prorate_first_month: prorateFirstMonth,
         provision_mikrotik: true,
       }) as { installation_order?: CreatedInstallationOrder };
@@ -222,25 +224,27 @@ export function ConnectionCreateModal(props: {
               />
             </FormSection>
 
-            <FormSection icon={<IconReceipt size={20} />} title="Facturación" description="Cómo se cobra esta conexión.">
-              <SimpleGrid cols={{ base: 1, sm: 2 }} verticalSpacing="md">
+            <FormSection icon={<IconReceipt size={20} />} title="Facturación">
+              <Switch
+                label="Día de facturación propio"
+                checked={customBillingDay}
+                onChange={(e) => setCustomBillingDay(e.currentTarget.checked)}
+              />
+              {customBillingDay ? (
                 <NumberInput
                   label="Día de facturación"
-                  description="Del 1 al 28. Aplica en modo individual."
-                  inputWrapperOrder={["label", "input", "description"]}
                   value={billingDay}
                   onChange={(v) => setBillingDay(Number(v) || 1)}
                   min={1}
                   max={28}
+                  maw={160}
                 />
-                <Group justify="space-between" wrap="nowrap" gap="md" align="center">
-                  <div>
-                    <Text size="sm" fw={500}>Prorratear primer mes</Text>
-                    <Text size="xs" c="dimmed">Cobra proporcional al primer período.</Text>
-                  </div>
-                  <Switch size="md" checked={prorateFirstMonth} onChange={(e) => setProrateFirstMonth(e.currentTarget.checked)} />
-                </Group>
-              </SimpleGrid>
+              ) : null}
+              <Switch
+                label="Prorratear primer mes"
+                checked={prorateFirstMonth}
+                onChange={(e) => setProrateFirstMonth(e.currentTarget.checked)}
+              />
             </FormSection>
           </>
         ) : (

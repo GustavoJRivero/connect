@@ -194,6 +194,10 @@ def _invoice_to_dict(x: Invoice, payment_methods: list[str] | None = None) -> di
         "deleted_by": {"id": u.id, "username": u.username} if u else None,
         "cae": x.cae,
         "cae_due_date": x.cae_due_date.isoformat() if x.cae_due_date else None,
+        "converted_to_invoice_id": getattr(x, "converted_to_invoice_id", None),
+        "net_amount": str(x.net_amount) if getattr(x, "net_amount", None) is not None else None,
+        "iva_amount": str(x.iva_amount) if getattr(x, "iva_amount", None) is not None else None,
+        "iva_percent": str(x.iva_percent) if getattr(x, "iva_percent", None) is not None else None,
     }
 
 
@@ -418,6 +422,88 @@ def issue_invoice(invoice_id: int):
     return jsonify(_invoice_to_dict(x))
 
 
+@bp.post("/convert-x-to-b/preview")
+@jwt_required(optional=True)
+def convert_x_to_b_preview():
+    """Preview del lote: totales con IVA discriminado, agrupado por cliente."""
+    data = request.get_json(silent=True) or {}
+    ids = data.get("invoice_ids") or []
+    if not isinstance(ids, list) or not ids:
+        return jsonify({"error": "invoice_ids_required", "message": "Seleccioná al menos un comprobante X."}), 400
+    try:
+        from ..billing.convert_x_to_b import preview_convert_x_to_b
+
+        return jsonify(preview_convert_x_to_b([int(i) for i in ids]))
+    except Exception as e:
+        logger.exception("convert-x-to-b preview failed: %s", e)
+        return jsonify(
+            {
+                "error": "preview_failed",
+                "message": "No se pudo armar el resumen de facturación. Revisá la selección e intentá de nuevo.",
+            }
+        ), 400
+
+
+@bp.post("/convert-x-to-b")
+@jwt_required(optional=True)
+def convert_x_to_b_enqueue():
+    """
+    Encola UN job con todo el lote de X a convertir a Factura B.
+    El worker agrupa por cliente adentro del mismo job.
+    """
+    data = request.get_json(silent=True) or {}
+    ids = data.get("invoice_ids") or []
+    if not isinstance(ids, list) or not ids:
+        return jsonify({"error": "invoice_ids_required", "message": "Seleccioná al menos un comprobante X."}), 400
+
+    from ..billing.convert_x_to_b import preview_convert_x_to_b
+    from ..tasks.queue import JOB_INVOICE_CONVERT_X_TO_B, enqueue_job
+
+    preview = preview_convert_x_to_b([int(i) for i in ids])
+    convertible_ids: list[int] = []
+    for g in preview.get("groups") or []:
+        if g.get("ok"):
+            convertible_ids.extend(int(i) for i in (g.get("invoice_ids") or []))
+
+    if not convertible_ids:
+        return jsonify(
+            {
+                "error": "nothing_to_convert",
+                "message": "No hay comprobantes X convertibles en la selección.",
+                "preview": preview,
+            }
+        ), 400
+
+    job = enqueue_job(
+        job_type=JOB_INVOICE_CONVERT_X_TO_B,
+        payload={
+            "invoice_ids": convertible_ids,
+            "issue": bool(data.get("issue", True)),
+        },
+    )
+    slog(
+        module="BILLING",
+        action="CONVERT_X_TO_B_ENQUEUED",
+        message=f"Lote X→B encolado: {len(convertible_ids)} comprobantes (job #{job.id})",
+        details={
+            "job_id": int(job.id),
+            "invoice_ids": convertible_ids,
+            "clients": int((preview.get("totals") or {}).get("clients") or 0),
+            "total": (preview.get("totals") or {}).get("total"),
+        },
+        ref_id=int(job.id),
+        ref_type="job",
+    )
+    return jsonify(
+        {
+            "job_id": int(job.id),
+            "status": job.status,
+            "invoice_ids": convertible_ids,
+            "preview": preview,
+        }
+    ), 202
+
+
 @bp.get("")
 @jwt_required(optional=True)
 def list_invoices():
@@ -443,6 +529,19 @@ def list_invoices():
         q = q.filter(Invoice.status == "ISSUED", Invoice.due_date < today_local())
     elif status in ("DRAFT", "PAID", "VOID"):
         q = q.filter(Invoice.status == status)
+
+    from_raw = (request.args.get("from") or "").strip()
+    to_raw = (request.args.get("to") or "").strip()
+    if from_raw:
+        try:
+            q = q.filter(Invoice.issue_date >= date.fromisoformat(from_raw))
+        except ValueError:
+            return jsonify({"error": "invalid_from", "message": "Fecha desde inválida (YYYY-MM-DD)."}), 400
+    if to_raw:
+        try:
+            q = q.filter(Invoice.issue_date <= date.fromisoformat(to_raw))
+        except ValueError:
+            return jsonify({"error": "invalid_to", "message": "Fecha hasta inválida (YYYY-MM-DD)."}), 400
 
     q = q.order_by(Invoice.id.desc())
     # Sin `limit` se mantiene la respuesta como lista (la usa la ficha del cliente).

@@ -17,7 +17,12 @@ from ..maps.service import parse_latlng_text
 from ..network.ip_pool import PoolError, resolve_ip_for_connection
 from ..smartolt.authorize_type import OnuTypeError, flag_from_payload, resolve_authorize_type
 from ..timezone import iso_utc
-from ..afip.util import IVA_CONDITION_LABELS, DEFAULT_IVA_CONDITION_COMPANY, DEFAULT_IVA_CONDITION_PERSON
+from ..afip.util import (
+    DEFAULT_IVA_CONDITION_COMPANY,
+    DEFAULT_IVA_CONDITION_PERSON,
+    IVA_CONDITION_LABELS,
+    invoice_type_for_iva_condition,
+)
 from ..tasks.queue import (
     JOB_MT_CREATE_PPP_SECRET,
     JOB_MT_DELETE_PPP_SECRET,
@@ -116,6 +121,8 @@ def _client_to_dict(c: Client) -> dict:
                 "ip_is_fixed": bool(getattr(x, "ip_is_fixed", False)),
                 "pon_sn": getattr(x, "pon_sn", None),
                 "onu_authorize_type": getattr(x, "onu_authorize_type", None),
+                "billing_day": getattr(x, "billing_day", None),
+                "prorate_first_month": bool(getattr(x, "prorate_first_month", True)),
                 "last_uptime": getattr(x, "last_uptime", None),
                 "last_connected_at": iso_utc(_real_dt(getattr(x, "last_connected_at", None))),
                 "last_disconnected_at": iso_utc(_real_dt(getattr(x, "last_disconnected_at", None))),
@@ -142,6 +149,7 @@ def _client_to_dict(c: Client) -> dict:
         "kind": c.kind,
         "iva_condition": c.iva_condition,
         "iva_condition_label": IVA_CONDITION_LABELS.get(c.iva_condition, "Consumidor Final"),
+        "auto_fiscal_invoice": bool(getattr(c, "auto_fiscal_invoice", False)),
         "status": getattr(c, "status", "ACTIVE"),
         "services_status": services_status,
         "credit_balance": str(c.credit_balance or 0),
@@ -184,6 +192,7 @@ def _client_to_list_dict(
         "kind": c.kind,
         "iva_condition": c.iva_condition,
         "iva_condition_label": IVA_CONDITION_LABELS.get(c.iva_condition, "Consumidor Final"),
+        "auto_fiscal_invoice": bool(getattr(c, "auto_fiscal_invoice", False)),
         "status": getattr(c, "status", "ACTIVE"),
         "credit_balance": str(c.credit_balance or 0),
         "full_name": c.full_name,
@@ -443,10 +452,18 @@ def create_client():
     else:
         iva_condition = DEFAULT_IVA_CONDITION_COMPANY if kind == "COMPANY" else DEFAULT_IVA_CONDITION_PERSON
 
+    auto_fiscal = bool(data.get("auto_fiscal_invoice"))
+
     try:
         full_name = validate_full_name(data.get("full_name"))
         dni = normalize_dni(data.get("dni")) if kind == "PERSON" else None
-        cuit = normalize_cuit(data.get("cuit")) if kind == "COMPANY" else None
+        # CUIT también en persona cuando factura A (RI/Monotributo) o lo mandan explícito.
+        raw_cuit = data.get("cuit")
+        cuit = normalize_cuit(raw_cuit) if raw_cuit not in (None, "") else None
+        if kind == "COMPANY" and not cuit:
+            pass  # se valida más abajo
+        elif kind == "PERSON" and not cuit:
+            cuit = None
         phone = validate_phone(data.get("phone"))
         email = validate_email(data.get("email"))
         address = optional_str(data.get("address"), 255, "address")
@@ -454,6 +471,11 @@ def create_client():
             raise ValidationError("dni_required", "Ingresá el DNI del cliente.")
         if kind == "COMPANY" and not cuit:
             raise ValidationError("cuit_required", "Ingresá el CUIT de la empresa.")
+        if auto_fiscal and invoice_type_for_iva_condition(iva_condition) == "A" and not cuit:
+            raise ValidationError(
+                "cuit_required",
+                "Para Factura A automática hace falta el CUIT del cliente.",
+            )
         if not address:
             raise ValidationError("address_required", "Ingresá la dirección del cliente.")
         if not phone:
@@ -473,6 +495,7 @@ def create_client():
     c = Client(
         kind=kind,
         iva_condition=iva_condition,
+        auto_fiscal_invoice=auto_fiscal,
         status="ACTIVE",
         full_name=full_name,
         dni=dni,
@@ -623,6 +646,9 @@ def update_client(client_id: int):
             return jsonify({"error": "invalid_iva_condition"}), 400
         c.iva_condition = new_iva_condition
 
+    if "auto_fiscal_invoice" in data:
+        c.auto_fiscal_invoice = bool(data.get("auto_fiscal_invoice"))
+
     full_name_changed = False
     if "full_name" in data:
         try:
@@ -641,12 +667,15 @@ def update_client(client_id: int):
                     return jsonify({"error": "dni_already_exists", "client_id": int(exists.id)}), 409
             c.dni = new_dni
         if "cuit" in data:
-            new_cuit = normalize_cuit(data.get("cuit")) if (data.get("kind") or c.kind) == "COMPANY" else None
+            raw = data.get("cuit")
+            new_cuit = normalize_cuit(raw) if raw not in (None, "") else None
             if new_cuit:
                 exists = cuit_exists(new_cuit, exclude_id=c.id)
                 if exists:
                     return jsonify({"error": "cuit_already_exists", "client_id": int(exists.id)}), 409
-            c.cuit = new_cuit
+            # Empresa siempre puede tener CUIT; persona también (Factura A).
+            if (data.get("kind") or c.kind) == "COMPANY" or new_cuit or "cuit" in data:
+                c.cuit = new_cuit
         if "phone" in data:
             c.phone = validate_phone(data.get("phone"))
         if "email" in data:
@@ -657,6 +686,14 @@ def update_client(client_id: int):
         return e.to_response()
     if "is_active" in data:
         c.is_active = bool(data.get("is_active"))
+
+    if c.auto_fiscal_invoice and invoice_type_for_iva_condition(c.iva_condition) == "A" and not c.cuit:
+        return jsonify(
+            {
+                "error": "cuit_required",
+                "message": "Para Factura A automática hace falta el CUIT del cliente.",
+            }
+        ), 400
 
     db.session.commit()
 

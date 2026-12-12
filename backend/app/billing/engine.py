@@ -1,9 +1,9 @@
 """
 Motor de facturación centralizado.
 
-Modos de facturación (setting `billing.mode`):
-- GLOBAL: todas las conexiones se facturan el mismo día (setting `billing.global_day`)
-- INDIVIDUAL: cada conexión tiene su propio billing_day
+Día de facturación:
+- Por defecto todas las conexiones usan `billing.global_day`.
+- Si una conexión tiene `billing_day` (1–28), ese valor manda para ella.
 
 Garantías:
 - Idempotente: no genera duplicados (verifica período + conexión)
@@ -34,9 +34,36 @@ logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 50
 
-# La facturación masiva no pasa por ARCA: genera comprobantes X (recibos).
-# Las facturas A/B se emiten a mano desde Facturas, donde se pide el CAE.
+# Por defecto el ciclo genera comprobantes X (recibos internos).
+# Si el cliente tiene `auto_fiscal_invoice`, emite A/B (con CAE si ARCA está activo).
 AUTO_INVOICE_TYPE = "X"
+
+
+def invoice_type_for_client(client: Client) -> str:
+    """Tipo de comprobante del ciclo automático para este cliente."""
+    if getattr(client, "auto_fiscal_invoice", False):
+        from ..afip.util import invoice_type_for_iva_condition
+
+        letter = invoice_type_for_iva_condition(client.iva_condition)
+        if letter in ("A", "B"):
+            return letter
+    return AUTO_INVOICE_TYPE
+
+
+def _issue_auto_invoice(inv: Invoice, client: Client) -> None:
+    """Emite el comprobante recién creado. A/B pasan por `_emit_invoice` (CAE si aplica)."""
+    if inv.invoice_type in ("A", "B"):
+        from ..routes.invoices import _emit_invoice, _invoice_type_error
+
+        type_err = _invoice_type_error(inv.invoice_type, client)
+        if type_err:
+            raise RuntimeError(type_err[0].get("message") or "Tipo de factura no permitido")
+        err, _status = _emit_invoice(inv)
+        if err:
+            raise RuntimeError(err.get("message") or err.get("error") or "Error al emitir en ARCA")
+        return
+    inv.cbte_number = _next_cbte_number(point_of_sale=inv.point_of_sale, invoice_type=inv.invoice_type)
+    inv.status = "ISSUED"
 
 
 # ---------------------------------------------------------------------------
@@ -49,8 +76,8 @@ def _get_setting(key: str, default=None):
 
 
 def get_billing_mode() -> str:
-    """Retorna 'GLOBAL' o 'INDIVIDUAL'."""
-    return (_get_setting("billing.mode", "GLOBAL") or "GLOBAL").upper()
+    """Compat: el ciclo siempre es híbrido (día global + overrides por conexión)."""
+    return "HYBRID"
 
 
 def get_global_billing_day() -> int:
@@ -62,10 +89,15 @@ def get_global_billing_day() -> int:
 
 
 def effective_billing_day(conn: Connection) -> int:
-    """Retorna el billing_day efectivo según el modo configurado."""
-    mode = get_billing_mode()
-    if mode == "INDIVIDUAL":
-        return conn.billing_day or 1
+    """Día efectivo: override de la conexión si existe; si no, el día global."""
+    override = getattr(conn, "billing_day", None)
+    if override is not None:
+        try:
+            day = int(override)
+            if 1 <= day <= 28:
+                return day
+        except (TypeError, ValueError):
+            pass
     return get_global_billing_day()
 
 
@@ -170,22 +202,10 @@ def already_billed(connection_id: int, period_start: date, period_end: date) -> 
 # ---------------------------------------------------------------------------
 
 def has_billing_for_date(check_date: date) -> bool:
-    """
-    Determina si hay conexiones activas que deberían facturarse en check_date.
-    Usa el modo configurado (GLOBAL o INDIVIDUAL).
-    """
-    mode = get_billing_mode()
-
-    if mode == "GLOBAL":
-        gbd = get_global_billing_day()
-        expected = billing_day_for_month(gbd, check_date.year, check_date.month)
-        if check_date.day != expected:
-            return False
-        return Connection.query.filter_by(status="ACTIVE").count() > 0
-
+    """True si alguna conexión activa tiene día efectivo = check_date."""
     conns = Connection.query.filter_by(status="ACTIVE").all()
     for x in conns:
-        bd = x.billing_day or 1
+        bd = effective_billing_day(x)
         expected = billing_day_for_month(bd, check_date.year, check_date.month)
         if check_date.day == expected:
             return True
@@ -207,8 +227,8 @@ def run_billing(
     """
     Ejecuta un ciclo de facturación.
 
-    En modo GLOBAL: todas las conexiones se facturan si billing_date.day == global_day.
-    En modo INDIVIDUAL: cada conexión se factura si billing_date.day == su billing_day.
+    Cada conexión se factura si billing_date.day coincide con su día efectivo
+    (override de la conexión, o el día global si no tiene).
     force_all: ignora el filtro de día y factura todo.
     """
     start_time = time.monotonic()
@@ -347,10 +367,11 @@ def run_billing(
                 net_amount = (total / (Decimal("1") + iva_pct / Decimal("100"))).quantize(Decimal("0.01"))
                 iva_amount = total - net_amount
 
+                itype = invoice_type_for_client(client)
                 inv = Invoice(
                     client_id=client.id,
                     connection_id=x.id,
-                    invoice_type=AUTO_INVOICE_TYPE,
+                    invoice_type=itype,
                     issuer_cuit=str(issuer["cuit"]),
                     point_of_sale=int(issuer["point_of_sale"]),
                     iva_percent=iva_pct,
@@ -362,13 +383,12 @@ def run_billing(
                     total=total,
                     period_start=actual_start if is_first else period_start,
                     period_end=period_end,
-                    status="ISSUED" if issue else "DRAFT",
+                    status="DRAFT",
                 )
-                if issue:
-                    inv.cbte_number = _next_cbte_number(
-                        point_of_sale=inv.point_of_sale, invoice_type=AUTO_INVOICE_TYPE
-                    )
                 db.session.add(inv)
+                db.session.flush()  # id para WSFE / logs
+                if issue:
+                    _issue_auto_invoice(inv, client)
                 created += 1
                 pending_count += 1
 
@@ -376,17 +396,19 @@ def run_billing(
                 slog(
                     module="BILLING",
                     action="INVOICE_CREATED",
-                    message=f"Factura generada para {client.full_name} (conexión #{x.id})",
+                    message=f"Factura {itype} generada para {client.full_name} (conexión #{x.id})",
                     details={
                         "connection_id": x.id,
                         "client_id": client.id,
                         "client_name": client.full_name,
                         "plan": x.plan_profile,
+                        "invoice_type": itype,
+                        "auto_fiscal": bool(getattr(client, "auto_fiscal_invoice", False)),
                         "total": str(total),
                         "full_price": str(full_price),
                         "prorated": prorated,
                         "period": f"{period_start.isoformat()}/{period_end.isoformat()}",
-                        "status": "ISSUED" if issue else "DRAFT",
+                        "status": inv.status,
                         "billing_day": bd,
                     },
                     ref_id=x.id,
