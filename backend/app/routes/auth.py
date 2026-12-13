@@ -1,9 +1,10 @@
-"""Autenticación del panel: email o usuario + contraseña + código por email.
+"""Autenticación del panel: email o usuario + contraseña, y un segundo factor opcional.
 
 Flujo:
   1. POST /login con identificador y contraseña.
-  2. Si ya verificó código desde la misma IP en los últimos 7 días, emite sesión.
-  3. Si no, envía un código al email y pide POST /login/verify.
+  2. Si un administrador apagó la verificación en Configuración → Seguridad, emite sesión.
+  3. Si ya verificó código desde la misma IP en los últimos 7 días, emite sesión.
+  4. Si no, pide el código de la app autenticadora o del email (POST /login/verify).
 
 La sesión dura 12 horas. Cambio de contraseña invalida tokens y las IPs de confianza.
 """
@@ -179,6 +180,15 @@ def _create_staff_token(user: User) -> str:
     )
 
 
+def login_second_factor_enabled() -> bool:
+    """El código de mail o de la app se pide salvo que un admin lo apague en Configuración."""
+    from ..models.setting import Setting
+
+    row = Setting.query.get("security.login_second_factor")
+    raw = str(row.value).strip().lower() if row is not None and row.value is not None else ""
+    return raw not in ("0", "false", "no", "off")
+
+
 def _issue_session(user: User, verified_by: str = "email_code"):
     StaffTrustedIp.remember(user.id, _client_ip())
     user.last_login_at = datetime.utcnow()
@@ -191,6 +201,7 @@ def _issue_session(user: User, verified_by: str = "email_code"):
             "Inició sesión con código por email" if verified_by == "email_code"
             else "Inició sesión con app de autenticación" if verified_by == "totp"
             else "Inició sesión (sin SMTP, solo contraseña)" if verified_by == "password_only"
+            else "Inició sesión con contraseña (verificación extra desactivada)" if verified_by == "password"
             else "Inició sesión desde una IP de confianza"
         ),
         user=user,
@@ -297,6 +308,9 @@ def login():
         }), 401
 
     _clear_failed_logins(identifier, user)
+
+    if not login_second_factor_enabled():
+        return _issue_session(user, "password")
 
     if StaffTrustedIp.is_trusted(user.id, _client_ip(), TRUST_WINDOW):
         return _issue_session(user, "remembered_ip")
