@@ -148,7 +148,7 @@ const SAVE_CONFIRM: Record<SaveKind, { title: string; message: string }> = {
   security: {
     title: "¿Guardar seguridad?",
     message:
-      "Con las dos claves cargadas, el captcha empieza a pedirse en todos los ingresos. ¿Seguís?",
+      "Se guarda si el ingreso pide código (mail o app autenticadora) y las claves de reCAPTCHA. ¿Seguís?",
   },
 };
 
@@ -163,7 +163,7 @@ const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "smtp", label: "Correo", hint: "Envío de facturas por email" },
   { id: "maps", label: "Maps", hint: "API de cobertura y reservas NAP" },
   { id: "smartolt", label: "SmartOLT", hint: "Portal del cliente e instalador" },
-  { id: "security", label: "Seguridad", hint: "reCAPTCHA en los ingresos" },
+  { id: "security", label: "Seguridad", hint: "Código de ingreso y reCAPTCHA" },
   { id: "migration", label: "Migración", hint: "Backup del sistema anterior" },
 ];
 
@@ -355,6 +355,7 @@ export default function SettingsPage() {
   const [recaptchaSecretReady, setRecaptchaSecretReady] = useState(false);
   const [recaptchaEnabled, setRecaptchaEnabled] = useState(false);
   const [recaptchaSource, setRecaptchaSource] = useState("");
+  const [loginSecondFactor, setLoginSecondFactor] = useState(true);
   const [issueDate, setIssueDate] = useState("");
   const [issue, setIssue] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -442,11 +443,14 @@ export default function SettingsPage() {
         setRecaptchaSecretReady(String(secRes["security.recaptcha_secret_ready"] ?? "").toLowerCase() === "true");
         setRecaptchaEnabled(String(secRes["security.recaptcha_enabled"] ?? "").toLowerCase() === "true");
         setRecaptchaSource(secRes["security.recaptcha_source"] ?? "");
+        const factor = String(secRes["security.login_second_factor"] ?? "true").toLowerCase();
+        setLoginSecondFactor(!["0", "false", "no", "off"].includes(factor));
       } catch {
         setRecaptcha({ site_key: "", secret_key: "" });
         setRecaptchaSecretReady(false);
         setRecaptchaEnabled(false);
         setRecaptchaSource("");
+        setLoginSecondFactor(true);
       }
 
       const mapsRes = (await api.getSettings("maps.")) as Record<string, string>;
@@ -666,7 +670,10 @@ export default function SettingsPage() {
     setError(null);
     setSuccess(null);
     try {
-      const values: Record<string, string> = { "security.recaptcha_site_key": recaptcha.site_key.trim() };
+      const values: Record<string, string> = {
+        "security.recaptcha_site_key": recaptcha.site_key.trim(),
+        "security.login_second_factor": loginSecondFactor ? "true" : "false",
+      };
       if (recaptcha.secret_key.trim()) values["security.recaptcha_secret_key"] = recaptcha.secret_key.trim();
       await api.putSettings(values);
       setSuccess("Seguridad guardada.");
@@ -973,11 +980,15 @@ export default function SettingsPage() {
       badge: smartoltKeyReady ? "Listo" : "No configurado",
     },
     security: {
-      line: recaptchaEnabled
-        ? (recaptchaSource === "env" ? "reCAPTCHA desde el entorno" : "reCAPTCHA activo")
-        : "Claves de reCAPTCHA v3 de Google",
-      tone: recaptchaEnabled ? "green" : "yellow",
-      badge: recaptchaEnabled ? "Activo" : "Sin captcha",
+      line: loginSecondFactor
+        ? recaptchaEnabled
+          ? "Pide código y reCAPTCHA"
+          : "Pide código por mail o app"
+        : recaptchaEnabled
+          ? "Solo contraseña, con reCAPTCHA"
+          : "Solo contraseña",
+      tone: loginSecondFactor ? "green" : "yellow",
+      badge: loginSecondFactor ? "Verificación" : "Solo contraseña",
     },
     migration: {
       line: migrationStatus?.last_filename
@@ -1619,6 +1630,36 @@ export default function SettingsPage() {
                   </ThemeIcon>
                   <Box style={{ flex: 1 }}>
                     <Group gap={8} mb={2}>
+                      <Text size="sm" fw={600}>Verificación al ingresar</Text>
+                      <MutedBadge tone={loginSecondFactor ? "green" : "yellow"} size="sm">
+                        {loginSecondFactor ? "Código" : "Solo contraseña"}
+                      </MutedBadge>
+                    </Group>
+                    <Text size="xs" c="dimmed">
+                      Con esto activo, después de la contraseña se pide el código del mail o de la app
+                      autenticadora. Apagalo para entrar solo con usuario y contraseña mientras prueban.
+                    </Text>
+                  </Box>
+                </Group>
+                <Switch
+                  label="Pedir código al ingresar"
+                  checked={loginSecondFactor}
+                  disabled={!canEditSettings}
+                  onChange={(e) => setLoginSecondFactor(e.currentTarget.checked)}
+                />
+                <Text size="xs" c="dimmed" mt="xs">
+                  {canEditSettings
+                    ? "Al guardarlo, el próximo ingreso ya usa la opción nueva."
+                    : "Solo un administrador puede cambiar esto."}
+                </Text>
+              </Paper>
+              <Paper withBorder p="md" radius="md">
+                <Group gap="sm" wrap="nowrap" align="flex-start" mb="md">
+                  <ThemeIcon variant="light" color="violet" size={42} radius="md">
+                    <IconShieldLock size={22} stroke={1.5} />
+                  </ThemeIcon>
+                  <Box style={{ flex: 1 }}>
+                    <Group gap={8} mb={2}>
                       <Text size="sm" fw={600}>reCAPTCHA v3</Text>
                       <MutedBadge tone={recaptchaEnabled ? "green" : "yellow"} size="sm">
                         {recaptchaSource === "env" ? "Desde .env" : recaptchaEnabled ? "Activo" : "Sin captcha"}
@@ -1653,8 +1694,10 @@ export default function SettingsPage() {
                     placeholder={recaptchaSecretReady ? "••••••••  (cargada)" : "6Lc…"}
                   />
                   <Text size="xs" c="dimmed">
-                    Mientras falte alguna de las dos, el captcha no se pide. El ingreso sigue protegido por el código
-                    que llega por email y por los límites de intentos.
+                    Mientras falte alguna de las dos, el captcha no se pide.
+                    {loginSecondFactor
+                      ? " El ingreso sigue protegido por el código del mail o de la app, y por los límites de intentos."
+                      : " La verificación por código está apagada: se entra solo con contraseña y los límites de intentos."}
                   </Text>
                 </Stack>
               </Paper>

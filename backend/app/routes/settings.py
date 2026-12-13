@@ -6,6 +6,7 @@ import json
 import re
 from datetime import datetime, timezone
 
+from ..acl import current_staff_user, log_activity
 from ..extensions import db
 from ..models.setting import Setting
 from ..migration.legacy import (
@@ -138,6 +139,8 @@ def get_kv():
         out["security.recaptcha_secret_ready"] = "true" if secret_key else "false"
         out["security.recaptcha_source"] = site_src or secret_src
         out["security.recaptcha_enabled"] = "true" if (site_key and secret_key) else "false"
+        factor = (_get("security.login_second_factor", "") or "").strip().lower()
+        out["security.login_second_factor"] = "false" if factor in ("0", "false", "no", "off") else "true"
     return jsonify(out)
 
 
@@ -161,6 +164,7 @@ def put_kv():
     if not isinstance(values, dict) or not values:
         return jsonify({"error": "values_required"}), 400
 
+    second_factor_value = None
     for k, v in values.items():
         key = str(k).strip()
         if not key:
@@ -171,6 +175,20 @@ def put_kv():
                 raw = normalize_cuit(raw) or raw
             except ValidationError as e:
                 return e.to_response()
+        if key == "security.login_second_factor":
+            actor = current_staff_user()
+            if actor is None or not actor.is_admin:
+                db.session.rollback()
+                return jsonify({
+                    "error": "forbidden",
+                    "message": "Solo un administrador puede cambiar la verificación de ingreso.",
+                }), 403
+            enabled = raw.strip().lower() in ("1", "true", "yes", "on")
+            raw = "true" if enabled else "false"
+            previous = (_get(key, "") or "").strip().lower()
+            previous_on = previous not in ("0", "false", "no", "off")
+            if previous_on != enabled:
+                second_factor_value = raw
         if key in ("security.recaptcha_site_key", "security.recaptcha_secret_key") and raw.strip():
             raw = raw.strip()
             # Una clave mal copiada deja a todo el mundo afuera del panel: no se puede entrar
@@ -198,6 +216,19 @@ def put_kv():
         _set(key, raw)
 
     db.session.commit()
+    if second_factor_value is not None:
+        log_activity(
+            action="UPDATE",
+            module="settings",
+            summary=(
+                "Activó la verificación al ingresar"
+                if second_factor_value == "true"
+                else "Desactivó la verificación al ingresar (solo contraseña)"
+            ),
+            user=current_staff_user(),
+            status_code=200,
+            details={"security.login_second_factor": second_factor_value},
+        )
     return jsonify({"status": "ok"})
 
 
