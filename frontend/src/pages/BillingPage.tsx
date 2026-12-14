@@ -55,30 +55,21 @@ function InfoChip(props: {
   color?: string;
 }) {
   return (
-    <Group
-      gap={10}
-      wrap="nowrap"
-      px={12}
-      py={8}
-      style={{
-        borderRadius: 10,
-        border: "1px solid var(--mantine-color-gray-2)",
-        background: "var(--mantine-color-gray-0)",
-        minWidth: 0,
-      }}
-    >
-      <ThemeIcon size={30} radius="md" variant="light" color={props.color || "violet"}>
-        {props.icon}
-      </ThemeIcon>
-      <Box style={{ minWidth: 0 }}>
-        <Text size="xs" c="dimmed" lh={1.2}>
-          {props.label}
-        </Text>
-        <Text size="sm" fw={600} lh={1.25} truncate>
-          {props.value}
-        </Text>
-      </Box>
-    </Group>
+    <Paper withBorder radius="md" px={12} py={8} style={{ minWidth: 0 }}>
+      <Group gap={10} wrap="nowrap">
+        <ThemeIcon size={30} radius="md" variant="light" color={props.color || "violet"}>
+          {props.icon}
+        </ThemeIcon>
+        <Box style={{ minWidth: 0 }}>
+          <Text size="xs" c="dimmed" lh={1.2}>
+            {props.label}
+          </Text>
+          <Text size="sm" fw={600} lh={1.25} truncate>
+            {props.value}
+          </Text>
+        </Box>
+      </Group>
+    </Paper>
   );
 }
 
@@ -181,36 +172,28 @@ export function BillingStatusCard(props: { from: string; to: string }) {
             </SimpleGrid>
 
             {status.last_run ? (
-              <Group
-                justify="space-between"
-                wrap="wrap"
-                gap="xs"
-                px={12}
-                py={8}
-                style={{
-                  borderRadius: 10,
-                  border: "1px solid var(--mantine-color-gray-2)",
-                }}
-              >
-                <Group gap={8} wrap="wrap">
+              <Paper withBorder radius="md" px={12} py={8}>
+                <Group justify="space-between" wrap="wrap" gap="xs">
+                  <Group gap={8} wrap="wrap">
+                    <Text size="xs" c="dimmed">
+                      Última ejecución
+                    </Text>
+                    <MutedBadge size="sm" tone={jobStatusTone(status.last_run.status)}>
+                      {status.last_run.status}
+                    </MutedBadge>
+                    <MutedBadge size="sm" tone="gray">
+                      {status.last_run.trigger}
+                    </MutedBadge>
+                    <Text size="xs">
+                      {status.last_run.invoices_created} creadas · {status.last_run.invoices_skipped} omitidas
+                      {status.last_run.errors_count ? ` · ${status.last_run.errors_count} errores` : ""}
+                    </Text>
+                  </Group>
                   <Text size="xs" c="dimmed">
-                    Última ejecución
-                  </Text>
-                  <MutedBadge size="sm" tone={jobStatusTone(status.last_run.status)}>
-                    {status.last_run.status}
-                  </MutedBadge>
-                  <MutedBadge size="sm" tone="gray">
-                    {status.last_run.trigger}
-                  </MutedBadge>
-                  <Text size="xs">
-                    {status.last_run.invoices_created} creadas · {status.last_run.invoices_skipped} omitidas
-                    {status.last_run.errors_count ? ` · ${status.last_run.errors_count} errores` : ""}
+                    {status.last_run.created_at ? fmtDateTime(status.last_run.created_at) : "-"}
                   </Text>
                 </Group>
-                <Text size="xs" c="dimmed">
-                  {status.last_run.created_at ? fmtDateTime(status.last_run.created_at) : "-"}
-                </Text>
-              </Group>
+              </Paper>
             ) : (
               <Text size="xs" c="dimmed">
                 Sin ejecuciones registradas ·{" "}

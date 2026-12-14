@@ -448,8 +448,8 @@ def convert_x_to_b_preview():
 @jwt_required(optional=True)
 def convert_x_to_b_enqueue():
     """
-    Encola UN job con todo el lote de X a convertir a Factura B.
-    El worker agrupa por cliente adentro del mismo job.
+    Encola UN job con el lote de X a convertir a factura fiscal (A/B) in-place.
+    Cada comprobante mantiene id, concepto y pagos; solo cambia el tipo y se emite CAE.
     """
     data = request.get_json(silent=True) or {}
     ids = data.get("invoice_ids") or []
@@ -484,7 +484,7 @@ def convert_x_to_b_enqueue():
     slog(
         module="BILLING",
         action="CONVERT_X_TO_B_ENQUEUED",
-        message=f"Lote X→B encolado: {len(convertible_ids)} comprobantes (job #{job.id})",
+        message=f"Lote X→fiscal encolado: {len(convertible_ids)} comprobantes (job #{job.id})",
         details={
             "job_id": int(job.id),
             "invoice_ids": convertible_ids,
