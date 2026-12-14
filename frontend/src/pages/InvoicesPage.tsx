@@ -264,11 +264,30 @@ export default function InvoicesPage() {
     }
   }
 
-  async function issue(id: number) {
+  function canEmitFiscal(x: InvoiceRow) {
+    const status = String(x.status || "").toUpperCase();
+    const type = String(x.invoice_type || "").toUpperCase();
+    if (status === "DRAFT" && (type === "A" || type === "B")) return true;
+    if (
+      type === "X" &&
+      (status === "ISSUED" || status === "PAID") &&
+      !x.converted_to_invoice_id
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  async function issue(id: number, invoiceType?: string) {
     setError(null);
     try {
       await api.issueInvoice(id);
-      notifySuccess(`Factura #${id} emitida.`);
+      const isX = String(invoiceType || "").toUpperCase() === "X";
+      notifySuccess(
+        isX
+          ? `Comprobante #${id} pasado a factura fiscal.`
+          : `Factura #${id} emitida.`,
+      );
       await reload();
     } catch (e: unknown) {
       setError(formatApiError(e));
@@ -671,9 +690,14 @@ export default function InvoicesPage() {
                       </Table.Td>
                       <Table.Td>
                         <Group gap={4} wrap="nowrap">
-                          {canEdit && x.status === "DRAFT" ? (
-                            <Tooltip label="Emitir">
-                              <ActionIcon variant="light" color="orange" onClick={() => issue(x.id)} aria-label="Emitir">
+                          {canEdit && canEmitFiscal(x) ? (
+                            <Tooltip label="Emitir factura fiscal">
+                              <ActionIcon
+                                variant="light"
+                                color="orange"
+                                onClick={() => issue(x.id, x.invoice_type)}
+                                aria-label="Emitir factura fiscal"
+                              >
                                 <IconFileCheck size={16} />
                               </ActionIcon>
                             </Tooltip>

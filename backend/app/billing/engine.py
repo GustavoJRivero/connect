@@ -387,7 +387,9 @@ def run_billing(
                 )
                 db.session.add(inv)
                 db.session.flush()  # id para WSFE / logs
-                if issue:
+                # X es recibo no fiscal: siempre se emite (no queda en borrador).
+                # A/B en borrador solo si no se pidió emitir directo.
+                if issue or itype == "X":
                     _issue_auto_invoice(inv, client)
                 created += 1
                 pending_count += 1
