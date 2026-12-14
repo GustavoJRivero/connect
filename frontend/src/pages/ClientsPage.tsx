@@ -851,12 +851,21 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
     }
   }
 
-  async function issueDraft(id: number) {
+  function canEmitFiscal(x: { status?: unknown; invoice_type?: unknown; converted_to_invoice_id?: unknown; cae?: unknown }) {
+    const status = String(x.status || "").toUpperCase();
+    const type = String(x.invoice_type || "").toUpperCase();
+    if (status === "DRAFT" && (type === "A" || type === "B")) return true;
+    if (type === "X" && (status === "ISSUED" || status === "PAID") && !x.converted_to_invoice_id && !x.cae) return true;
+    return false;
+  }
+
+  async function issueDraft(id: number, invoiceType?: string) {
     setError(null);
     setIssuingId(id);
     try {
       await api.issueInvoice(id);
-      notifySuccess("Factura emitida.");
+      const isX = String(invoiceType || "").toUpperCase() === "X";
+      notifySuccess(isX ? "Factura fiscal emitida (mismo comprobante)." : "Factura emitida.");
       await reloadDetail();
     } catch (e: unknown) {
       setError(formatApiError(e));
@@ -1446,14 +1455,14 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                         </Table.Td>
                         <Table.Td>
                           <Group gap={4} wrap="nowrap">
-                            {canEditInvoices && String(x.status).toUpperCase() === "DRAFT" ? (
-                              <Tooltip label="Emitir">
+                            {canEditInvoices && canEmitFiscal(x) ? (
+                              <Tooltip label="Emitir factura fiscal">
                                 <ActionIcon
                                   variant="light"
                                   color="orange"
                                   loading={issuingId === Number(x.id)}
-                                  onClick={() => issueDraft(Number(x.id))}
-                                  aria-label="Emitir"
+                                  onClick={() => issueDraft(Number(x.id), String(x.invoice_type || ""))}
+                                  aria-label="Emitir factura fiscal"
                                 >
                                   <IconFileCheck size={16} />
                                 </ActionIcon>

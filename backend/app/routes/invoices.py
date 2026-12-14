@@ -205,8 +205,9 @@ def _invoice_to_dict(x: Invoice, payment_methods: list[str] | None = None) -> di
 @jwt_required(optional=True)
 def create_invoice_draft():
     """
-    Crea una factura en borrador (DRAFT). Se emite aparte, con
-    POST /<id>/issue.
+    Crea una factura.
+    - A/B: quedan en borrador (DRAFT) hasta POST /<id>/issue (CAE).
+    - X: se emite de una (recibo no fiscal); no usa borrador.
 
     Body:
     {
@@ -234,7 +235,8 @@ def create_invoice_draft():
     except Exception:
         return jsonify({"error": "invalid_total"}), 400
 
-    type_error = _invoice_type_error(invoice_type, Client.query.get(int(client_id)))
+    client = Client.query.get(int(client_id))
+    type_error = _invoice_type_error(invoice_type, client)
     if type_error:
         return jsonify(type_error[0]), type_error[1]
 
@@ -250,9 +252,19 @@ def create_invoice_draft():
         description=(data.get("description") or "").strip() or None,
         notes=(data.get("notes") or "").strip() or None,
         status="DRAFT",
+        iva_condition=(client.iva_condition if client else None),
     )
 
     db.session.add(x)
+    db.session.flush()
+
+    # El recibo X no es fiscal: se emite al crear (numeración interna).
+    if invoice_type == "X":
+        err, err_status = _emit_invoice(x)
+        if err:
+            db.session.rollback()
+            return jsonify(err), err_status
+
     db.session.commit()
     return jsonify(_invoice_to_dict(x)), 201
 
@@ -401,14 +413,41 @@ def _emit_invoice(x: Invoice) -> tuple[dict | None, int]:
 @jwt_required(optional=True)
 def issue_invoice(invoice_id: int):
     """
-    Emite la factura:
-    - A/B: intenta AFIP (CAE real) si está habilitado
-    - X o AFIP deshabilitado: usa numeración interna
+    Emite factura fiscal:
+    - Borrador A/B → emite con CAE (si ARCA está habilitado).
+    - Recibo X emitido/pagado → lo convierte in-place a Factura A/B según el cliente.
+    - Borrador X legado → lo emite como recibo (numeración interna).
     """
     x = Invoice.query.get_or_404(invoice_id)
     if getattr(x, "is_deleted", False):
         return jsonify({"error": "invoice_deleted"}), 409
-    if x.status != "DRAFT":
+
+    itype = (x.invoice_type or "").upper()
+    status = (x.status or "").upper()
+
+    # Recibo X ya emitido: "Emitir" = pasar a factura fiscal A/B (mismo id).
+    if itype == "X" and status in ("ISSUED", "PAID"):
+        if getattr(x, "converted_to_invoice_id", None) or x.cae:
+            return jsonify(
+                {
+                    "error": "already_fiscal",
+                    "message": "Este comprobante ya fue convertido o ya tiene CAE.",
+                }
+            ), 409
+        from ..billing.convert_x_to_b import _convert_one_invoice
+
+        try:
+            _convert_one_invoice(inv=x, issue=True)
+        except Exception as e:
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+            return jsonify({"error": "convert_failed", "message": str(e)}), 400
+        x = Invoice.query.get(invoice_id)
+        return jsonify(_invoice_to_dict(x))
+
+    if status != "DRAFT":
         return jsonify({"error": "invalid_status"}), 409
 
     type_error = _invoice_type_error(x.invoice_type, Client.query.get(x.client_id))
