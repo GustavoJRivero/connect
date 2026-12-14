@@ -1,8 +1,8 @@
 """
-Conversión masiva de comprobantes X → Factura B.
+Conversión de comprobantes X → factura fiscal (A/B).
 
-- Preview síncrono (totales con IVA discriminado, agrupado por cliente).
-- Ejecución por job: un job por cliente (cola TASK_WORKER).
+Se convierte el mismo registro in-place: mismo id, concepto, pagos e importes.
+Solo cambia el tipo (recibo X → Factura A/B) y se solicita CAE al emitir.
 """
 from __future__ import annotations
 
@@ -16,19 +16,11 @@ from ..models.client import Client
 from ..models.invoice import Invoice
 from ..models.setting import Setting
 from ..afip.util import IVA_CONDITION_LABELS, invoice_type_for_iva_condition
-from ..timezone import today_local
 
 
 def _get_setting(key: str, default=None):
     s = Setting.query.get(key)
     return s.value if s else default
-
-
-def _issuer() -> dict:
-    return {
-        "cuit": _get_setting("issuer.cuit", "30716906333"),
-        "point_of_sale": int(_get_setting("issuer.point_of_sale", "2")),
-    }
 
 
 def _iva_percent_default() -> Decimal:
@@ -103,6 +95,15 @@ def load_source_x(invoice_ids: list[int]) -> tuple[list[Invoice], list[dict]]:
                 }
             )
             continue
+        if x.cae:
+            errors.append(
+                {
+                    "invoice_id": iid,
+                    "error": "already_fiscal",
+                    "message": f"#{iid} ya tiene CAE.",
+                }
+            )
+            continue
         ok.append(x)
     return ok, errors
 
@@ -119,13 +120,13 @@ def preview_convert_x_to_b(invoice_ids: list[int]) -> dict[str, Any]:
     for client_id, invs in sorted(groups_map.items(), key=lambda t: t[0]):
         client = db.session.get(Client, client_id)
         name = client.full_name if client else f"#{client_id}"
-        required = invoice_type_for_iva_condition(client.iva_condition) if client else None
+        target = invoice_type_for_iva_condition(client.iva_condition) if client else None
         ok = True
         err = None
-        if required and required != "B":
+        if target not in ("A", "B"):
             ok = False
             label = IVA_CONDITION_LABELS.get(client.iva_condition, "—") if client else "—"
-            err = f"Está como {label}: corresponde Factura {required}, no B."
+            err = f"Condición IVA «{label}» sin tipo fiscal A/B definido."
 
         net = Decimal("0")
         iva = Decimal("0")
@@ -144,6 +145,7 @@ def preview_convert_x_to_b(invoice_ids: list[int]) -> dict[str, Any]:
                 "client_name": name,
                 "invoice_ids": [int(x.id) for x in invs],
                 "count": len(invs),
+                "target_type": target,
                 "iva_percent": str(iva_pct),
                 "net_amount": str(_money(net)),
                 "iva_amount": str(_money(iva)),
@@ -171,108 +173,91 @@ def preview_convert_x_to_b(invoice_ids: list[int]) -> dict[str, Any]:
     }
 
 
-def _convert_one_client(*, client_id: int, sources: list[Invoice], issue: bool = True) -> dict[str, Any]:
-    """Consolida los X de un cliente en una Factura B. Commit parcial por cliente."""
+def _convert_one_invoice(*, inv: Invoice, issue: bool = True) -> dict[str, Any]:
+    """Pasa un X a A/B in-place (mismo id). Commit por comprobante."""
     from ..routes.invoices import _emit_invoice, _invoice_type_error
 
-    client = db.session.get(Client, int(client_id))
+    client = db.session.get(Client, int(inv.client_id))
     if not client:
-        raise RuntimeError(f"Cliente #{client_id} no encontrado")
+        raise RuntimeError(f"Cliente #{inv.client_id} no encontrado")
 
-    type_err = _invoice_type_error("B", client)
+    target = invoice_type_for_iva_condition(client.iva_condition)
+    if target not in ("A", "B"):
+        label = IVA_CONDITION_LABELS.get(client.iva_condition, "—")
+        raise RuntimeError(f"Condición IVA «{label}» sin tipo fiscal A/B definido.")
+
+    type_err = _invoice_type_error(target, client)
     if type_err:
-        raise RuntimeError(type_err[0].get("message") or "Tipo B no permitido")
+        raise RuntimeError(type_err[0].get("message") or f"Tipo {target} no permitido")
 
     iva_pct = _iva_percent_default()
-    net = Decimal("0")
-    iva = Decimal("0")
-    total = Decimal("0")
-    paid = Decimal("0")
-    for inv in sources:
-        n, i, t = _amounts_for_invoice(inv, iva_pct)
-        net += n
-        iva += i
-        total += t
-        paid += _money(Decimal(str(inv.paid_total or 0)))
-    net, iva, total, paid = _money(net), _money(iva), _money(total), _money(paid)
+    net, iva, total = _amounts_for_invoice(inv, iva_pct)
+    was_paid = inv.status == "PAID"
+    source_id = int(inv.id)
 
-    issuer = _issuer()
-    src_ids = [int(x.id) for x in sources]
-    desc = f"Conversión de {len(sources)} comprobante(s) X: " + ", ".join(f"#{i}" for i in src_ids)
-    if len(desc) > 500:
-        desc = desc[:497] + "..."
+    inv.invoice_type = target
+    inv.iva_percent = iva_pct
+    inv.net_amount = net
+    inv.iva_amount = iva
+    inv.total = total
+    inv.iva_condition = client.iva_condition
+    # Numeración AFIP se asigna al emitir; el número local de X no aplica.
+    inv.cbte_number = None
+    inv.cae = None
+    inv.cae_due_date = None
 
-    b = Invoice(
-        client_id=int(client_id),
-        connection_id=None,
-        invoice_type="B",
-        issuer_cuit=str(issuer["cuit"]),
-        point_of_sale=int(issuer["point_of_sale"]),
-        issue_date=today_local(),
-        iva_percent=iva_pct,
-        net_amount=net,
-        iva_amount=iva,
-        iva_condition=client.iva_condition,
-        total=total,
-        paid_total=paid,
-        description=desc,
-        notes=f"Generada desde X: {', '.join(str(i) for i in src_ids)}",
-        status="DRAFT",
-    )
-    db.session.add(b)
-    db.session.flush()
+    note = f"Convertido de recibo X a Factura {target} (mismo comprobante)."
+    inv.notes = f"{inv.notes}\n{note}".strip() if inv.notes else note
 
     if issue:
-        err, _status = _emit_invoice(b)
+        # _emit_invoice deja status ISSUED; restauramos PAID si ya estaba pago.
+        err, _status = _emit_invoice(inv)
         if err:
             db.session.rollback()
-            raise RuntimeError(err.get("message") or err.get("error") or "Error al emitir Factura B")
-
-    if paid >= total and total > 0 and b.status == "ISSUED":
-        b.status = "PAID"
-
-    for x in sources:
-        x.converted_to_invoice_id = int(b.id)
-        note = f"Convertido a Factura B #{b.id}"
-        x.notes = f"{x.notes}\n{note}".strip() if x.notes else note
-        x.status = "VOID"
+            raise RuntimeError(err.get("message") or err.get("error") or f"Error al emitir Factura {target}")
+        if was_paid and inv.status == "ISSUED":
+            inv.status = "PAID"
+    else:
+        inv.status = "DRAFT"
 
     db.session.commit()
 
     slog(
         module="BILLING",
-        action="CONVERT_X_TO_B",
-        message=f"Cliente #{client_id}: {len(sources)} X → Factura B #{b.id}",
+        action="CONVERT_X_TO_FISCAL",
+        message=f"Comprobante #{source_id}: X → Factura {target} (in-place)",
         details={
-            "client_id": int(client_id),
-            "source_ids": src_ids,
-            "invoice_id": int(b.id),
+            "invoice_id": source_id,
+            "client_id": int(client.id),
+            "target_type": target,
             "total": str(total),
             "net_amount": str(net),
             "iva_amount": str(iva),
-            "cae": b.cae,
+            "cae": inv.cae,
+            "status": inv.status,
         },
-        ref_id=int(b.id),
+        ref_id=source_id,
         ref_type="invoice",
     )
 
     return {
-        "client_id": int(client_id),
+        "invoice_id": source_id,
+        "client_id": int(client.id),
         "client_name": client.full_name,
-        "invoice_id": int(b.id),
-        "source_ids": src_ids,
+        "target_type": target,
+        "source_ids": [source_id],
         "total": str(total),
         "net_amount": str(net),
         "iva_amount": str(iva),
-        "cae": b.cae,
-        "status": b.status,
+        "cae": inv.cae,
+        "status": inv.status,
     }
 
 
 def convert_batch_x_to_b(*, invoice_ids: list[int], issue: bool = True) -> dict[str, Any]:
     """
-    Un lote completo: un solo job procesa todos los X seleccionados.
-    Agrupa por cliente adentro; si un cliente falla, sigue con el resto.
+    Convierte cada X seleccionado a factura fiscal (A/B) in-place.
+    Si uno falla, sigue con el resto.
     """
     sources, load_errors = load_source_x(invoice_ids)
     if not sources:
@@ -280,16 +265,16 @@ def convert_batch_x_to_b(*, invoice_ids: list[int], issue: bool = True) -> dict[
             (load_errors[0].get("message") if load_errors else None) or "Sin comprobantes X válidos"
         )
 
-    by_client: dict[int, list[Invoice]] = defaultdict(list)
-    for x in sources:
-        by_client[int(x.client_id)].append(x)
-
     created: list[dict] = []
     failed: list[dict] = []
 
-    for client_id, invs in sorted(by_client.items(), key=lambda t: t[0]):
+    for inv in sorted(sources, key=lambda x: int(x.id)):
         try:
-            created.append(_convert_one_client(client_id=client_id, sources=invs, issue=issue))
+            # Releer por si un commit anterior dejó la sesión rara.
+            fresh = db.session.get(Invoice, int(inv.id))
+            if not fresh:
+                raise RuntimeError(f"Factura #{inv.id} no encontrada")
+            created.append(_convert_one_invoice(inv=fresh, issue=issue))
         except Exception as e:
             try:
                 db.session.rollback()
@@ -297,19 +282,20 @@ def convert_batch_x_to_b(*, invoice_ids: list[int], issue: bool = True) -> dict[
                 pass
             failed.append(
                 {
-                    "client_id": int(client_id),
-                    "invoice_ids": [int(x.id) for x in invs],
+                    "invoice_id": int(inv.id),
+                    "client_id": int(inv.client_id),
+                    "invoice_ids": [int(inv.id)],
                     "error": str(e),
                 }
             )
             slog(
                 module="BILLING",
-                action="CONVERT_X_TO_B_ERROR",
-                message=f"Error convirtiendo X del cliente #{client_id}: {e}",
+                action="CONVERT_X_TO_FISCAL_ERROR",
+                message=f"Error convirtiendo X #{inv.id}: {e}",
                 level="ERROR",
-                details={"client_id": int(client_id), "invoice_ids": [int(x.id) for x in invs], "error": str(e)},
-                ref_id=int(client_id),
-                ref_type="client",
+                details={"invoice_id": int(inv.id), "client_id": int(inv.client_id), "error": str(e)},
+                ref_id=int(inv.id),
+                ref_type="invoice",
             )
 
     return {

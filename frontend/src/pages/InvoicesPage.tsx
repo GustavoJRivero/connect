@@ -79,10 +79,12 @@ type ConvertPreviewGroup = {
   client_name: string;
   invoice_ids: number[];
   count: number;
+  target_type?: string | null;
   iva_percent: string;
   net_amount: string;
   iva_amount: string;
   total: string;
+  paid_total?: string;
   ok: boolean;
   error?: string | null;
 };
@@ -250,7 +252,7 @@ export default function InvoicesPage() {
         invoice_ids?: number[];
       };
       notifySuccess(
-        `Lote encolado (job #${res.job_id}): ${(res.invoice_ids || selectedIds).length} comprobante(s) X → Factura B.`
+        `Lote encolado (job #${res.job_id}): ${(res.invoice_ids || selectedIds).length} recibo(s) X → factura fiscal (mismo comprobante).`
       );
       setConvertOpen(false);
       setSelected(new Map());
@@ -354,7 +356,7 @@ export default function InvoicesPage() {
       <Modal
         opened={convertOpen}
         onClose={() => !convertEnqueueing && setConvertOpen(false)}
-        title="Generar facturación"
+        title="Convertir a factura fiscal"
         size="lg"
       >
         <Stack gap="md">
@@ -371,16 +373,18 @@ export default function InvoicesPage() {
           ) : convertPreview ? (
             <>
               <Text size="xs" c="dimmed">
-                {selectedIds.length} {selectedIds.length === 1 ? "recibo seleccionado" : "recibos seleccionados"}
+                {selectedIds.length} {selectedIds.length === 1 ? "recibo seleccionado" : "recibos seleccionados"}.
+                Se mantiene el mismo comprobante (id, concepto y pagos); solo pasa de recibo X a Factura A o B según el cliente.
               </Text>
 
               {okGroups.length ? (
-                <Table.ScrollContainer minWidth={500}>
+                <Table.ScrollContainer minWidth={520}>
                   <Table striped highlightOnHover fz="sm">
                     <Table.Thead>
                       <Table.Tr>
                         <Table.Th>Cliente</Table.Th>
-                        <Table.Th>X</Table.Th>
+                        <Table.Th>Pasa a</Table.Th>
+                        <Table.Th>Recibos</Table.Th>
                         <Table.Th>Neto</Table.Th>
                         <Table.Th>IVA {convertPreview.totals.iva_percent}%</Table.Th>
                         <Table.Th>Total</Table.Th>
@@ -390,6 +394,7 @@ export default function InvoicesPage() {
                       {okGroups.map((g) => (
                         <Table.Tr key={g.client_id}>
                           <Table.Td>{g.client_name}</Table.Td>
+                          <Table.Td>Factura {g.target_type || "?"}</Table.Td>
                           <Table.Td>{g.count}</Table.Td>
                           <Table.Td>{fmtMoney(g.net_amount)}</Table.Td>
                           <Table.Td>{fmtMoney(g.iva_amount)}</Table.Td>
@@ -400,7 +405,7 @@ export default function InvoicesPage() {
                   </Table>
                 </Table.ScrollContainer>
               ) : (
-                <Alert color="yellow">Ningún comprobante de la selección se puede convertir a Factura B.</Alert>
+                <Alert color="yellow">Ningún comprobante de la selección se puede convertir a factura fiscal.</Alert>
               )}
 
               {badGroups.length ? (
@@ -409,7 +414,7 @@ export default function InvoicesPage() {
                     {badGroups.map((g) => (
                       <div key={g.client_id}>
                         <Text size="sm" fw={600}>{g.client_name}</Text>
-                        <Text size="sm">{g.error || "No corresponde Factura B."}</Text>
+                        <Text size="sm">{g.error || "No se puede convertir."}</Text>
                       </div>
                     ))}
                   </Stack>
@@ -431,7 +436,7 @@ export default function InvoicesPage() {
               <Divider />
               <Group justify="space-between" align="flex-end">
                 <div>
-                  <Text size="xs" c="dimmed">Total a facturar</Text>
+                  <Text size="xs" c="dimmed">Total a convertir</Text>
                   <Text size="sm">Neto {fmtMoney(convertPreview.totals.net_amount)}</Text>
                   <Text size="sm">
                     IVA {convertPreview.totals.iva_percent}% {fmtMoney(convertPreview.totals.iva_amount)}
@@ -448,7 +453,7 @@ export default function InvoicesPage() {
                     disabled={!canEnqueue}
                     onClick={enqueueConvert}
                   >
-                    Generar facturación
+                    Convertir
                   </Button>
                 </Group>
               </Group>
@@ -472,7 +477,7 @@ export default function InvoicesPage() {
             <Group gap="xs" wrap="wrap">
               {canEdit && selectedIds.length > 0 ? (
                 <Button variant="primary" onClick={openConvertModal}>
-                  Generar facturación ({selectedIds.length})
+                  Convertir a fiscal ({selectedIds.length})
                 </Button>
               ) : null}
               {canEdit ? (
