@@ -21,7 +21,7 @@ import { formatApiError, fmtMoney, connectionStatusLabel, complaintStatusLabel, 
 import { fmtDate } from "../datetime";
 import { notifySuccess, notifyError } from "../notify";
 import { Grid, Table, Alert, Group, Stack, TextInput, Select, Switch, Text, Anchor, Pagination, Tabs, ActionIcon, Tooltip, Menu, Skeleton, Box, Divider, Stepper, Avatar, SimpleGrid, Modal, UnstyledButton, Paper, SegmentedControl } from "@mantine/core";
-import { IconDots, IconFileTypePdf, IconMail, IconArrowLeft, IconCash, IconTrash, IconFileCheck, IconBrandWhatsapp, IconMapPin, IconPencil, IconPlugConnectedX, IconRestore, IconAlertTriangle, IconRefresh } from "@tabler/icons-react";
+import { IconDots, IconFileTypePdf, IconMail, IconArrowLeft, IconCash, IconTrash, IconCircleCheck, IconFileCheck, IconBrandWhatsapp, IconMapPin, IconPencil, IconPlugConnectedX, IconRestore, IconAlertTriangle, IconRefresh } from "@tabler/icons-react";
 
 type SortCol = "id" | "full_name" | "dni" | "address" | "phone" | "email" | "debt_total" | "services_status" | "connections_count";
 
@@ -851,6 +851,10 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
     }
   }
 
+  function canConfirmDraftX(x: { status?: unknown; invoice_type?: unknown }) {
+    return String(x.status || "").toUpperCase() === "DRAFT" && String(x.invoice_type || "").toUpperCase() === "X";
+  }
+
   function canEmitFiscal(x: { status?: unknown; invoice_type?: unknown; converted_to_invoice_id?: unknown; cae?: unknown }) {
     const status = String(x.status || "").toUpperCase();
     const type = String(x.invoice_type || "").toUpperCase();
@@ -859,13 +863,20 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
     return false;
   }
 
-  async function issueDraft(id: number, invoiceType?: string) {
+  async function issueDraft(id: number, invoiceType?: string, status?: string) {
     setError(null);
     setIssuingId(id);
     try {
       await api.issueInvoice(id);
-      const isX = String(invoiceType || "").toUpperCase() === "X";
-      notifySuccess(isX ? "Factura fiscal emitida (mismo comprobante)." : "Factura emitida.");
+      const type = String(invoiceType || "").toUpperCase();
+      const st = String(status || "").toUpperCase();
+      notifySuccess(
+        type === "X" && st === "DRAFT"
+          ? "Recibo confirmado."
+          : type === "X"
+            ? "Factura fiscal emitida (mismo comprobante)."
+            : "Factura emitida.",
+      );
       await reloadDetail();
     } catch (e: unknown) {
       setError(formatApiError(e));
@@ -1455,13 +1466,26 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                         </Table.Td>
                         <Table.Td>
                           <Group gap={4} wrap="nowrap">
+                            {canEditInvoices && canConfirmDraftX(x) ? (
+                              <Tooltip label="Confirmar recibo">
+                                <ActionIcon
+                                  variant="light"
+                                  color="blue"
+                                  loading={issuingId === Number(x.id)}
+                                  onClick={() => issueDraft(Number(x.id), String(x.invoice_type || ""), String(x.status || ""))}
+                                  aria-label="Confirmar recibo"
+                                >
+                                  <IconCircleCheck size={16} />
+                                </ActionIcon>
+                              </Tooltip>
+                            ) : null}
                             {canEditInvoices && canEmitFiscal(x) ? (
                               <Tooltip label="Emitir factura fiscal">
                                 <ActionIcon
                                   variant="light"
                                   color="orange"
                                   loading={issuingId === Number(x.id)}
-                                  onClick={() => issueDraft(Number(x.id), String(x.invoice_type || ""))}
+                                  onClick={() => issueDraft(Number(x.id), String(x.invoice_type || ""), String(x.status || ""))}
                                   aria-label="Emitir factura fiscal"
                                 >
                                   <IconFileCheck size={16} />

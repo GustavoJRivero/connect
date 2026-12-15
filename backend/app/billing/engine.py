@@ -62,6 +62,9 @@ def _issue_auto_invoice(inv: Invoice, client: Client) -> None:
         if err:
             raise RuntimeError(err.get("message") or err.get("error") or "Error al emitir en ARCA")
         return
+    if not inv.due_date:
+        due_days = int(_get_setting("billing.due_days", "10") or "10")
+        inv.due_date = (inv.issue_date or today_local()) + timedelta(days=due_days)
     inv.cbte_number = _next_cbte_number(point_of_sale=inv.point_of_sale, invoice_type=inv.invoice_type)
     inv.status = "ISSUED"
 
@@ -379,7 +382,8 @@ def run_billing(
                     iva_amount=iva_amount,
                     iva_condition=client.iva_condition,
                     issue_date=billing_date,
-                    due_date=billing_date + timedelta(days=due_days) if issue else None,
+                    # X siempre se emite; A/B también si issue=True. En ambos casos hay vencimiento.
+                    due_date=billing_date + timedelta(days=due_days) if (issue or itype == "X") else None,
                     total=total,
                     period_start=actual_start if is_first else period_start,
                     period_end=period_end,
