@@ -16,7 +16,6 @@ import {
   SegmentedControl,
   NumberInput,
   Switch,
-  Checkbox,
   Radio,
   TextInput,
   LoadingOverlay,
@@ -357,7 +356,6 @@ export default function SettingsPage() {
   const [recaptchaSource, setRecaptchaSource] = useState("");
   const [loginSecondFactor, setLoginSecondFactor] = useState(true);
   const [issueDate, setIssueDate] = useState("");
-  const [issue, setIssue] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [generateResult, setGenerateResult] = useState<{ created: number; errors: unknown[] } | null>(null);
@@ -1152,11 +1150,6 @@ export default function SettingsPage() {
                 value={issueDate}
                 onChange={(e) => setIssueDate(e.currentTarget.value)}
               />
-              <Checkbox
-                label="Emitir directamente (visible para cobrar)"
-                checked={issue}
-                onChange={(e) => setIssue(e.currentTarget.checked)}
-              />
               <Group>
                 <Button
                   variant="primaryLight"
@@ -1165,14 +1158,14 @@ export default function SettingsPage() {
                     const n = billingStatus?.active_connections;
                     setConfirm({
                       title: "Generar facturas del período",
-                      message: `Se van a generar comprobantes X (recibos, sin ARCA) para ${n != null ? `${n} conexiones activas` : "todas las conexiones activas"} del período actual (las ya facturadas se omiten). Fecha: ${issueDate || "hoy"}. Estado: ${issue ? "emitido" : "borrador"}.`,
+                      message: `Se van a generar comprobantes para ${n != null ? `${n} conexiones activas` : "todas las conexiones activas"} (las ya facturadas se omiten). Fecha: ${issueDate || "hoy"}. Los recibos X quedan emitidos; las A/B quedan en borrador.`,
                       confirmLabel: "Generar facturas",
                       onConfirm: async () => {
                         setError(null);
                         setGenerateResult(null);
                         setGenerating(true);
                         try {
-                          const payload: { issue?: boolean; issue_date?: string } = { issue };
+                          const payload: { issue_date?: string } = {};
                           if (issueDate) payload.issue_date = issueDate;
                           const res = (await api.generateBilling(payload)) as { created: number; errors: unknown[] };
                           setGenerateResult(res);

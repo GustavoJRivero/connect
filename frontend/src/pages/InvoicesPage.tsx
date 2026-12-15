@@ -33,7 +33,7 @@ import {
   Loader,
   SegmentedControl,
 } from "@mantine/core";
-import { IconCash, IconFileCheck, IconFileTypePdf, IconMail, IconRefresh, IconTrash } from "@tabler/icons-react";
+import { IconCash, IconCircleCheck, IconFileCheck, IconFileTypePdf, IconMail, IconRefresh, IconTrash } from "@tabler/icons-react";
 
 type DateRange = "today" | "week" | "month" | "custom";
 
@@ -264,6 +264,10 @@ export default function InvoicesPage() {
     }
   }
 
+  function canConfirmDraftX(x: InvoiceRow) {
+    return String(x.status || "").toUpperCase() === "DRAFT" && String(x.invoice_type || "").toUpperCase() === "X";
+  }
+
   function canEmitFiscal(x: InvoiceRow) {
     const status = String(x.status || "").toUpperCase();
     const type = String(x.invoice_type || "").toUpperCase();
@@ -278,15 +282,18 @@ export default function InvoicesPage() {
     return false;
   }
 
-  async function issue(id: number, invoiceType?: string) {
+  async function issue(id: number, invoiceType?: string, status?: string) {
     setError(null);
     try {
       await api.issueInvoice(id);
-      const isX = String(invoiceType || "").toUpperCase() === "X";
+      const type = String(invoiceType || "").toUpperCase();
+      const st = String(status || "").toUpperCase();
       notifySuccess(
-        isX
-          ? `Comprobante #${id} pasado a factura fiscal.`
-          : `Factura #${id} emitida.`,
+        type === "X" && st === "DRAFT"
+          ? `Recibo #${id} confirmado.`
+          : type === "X"
+            ? `Comprobante #${id} pasado a factura fiscal.`
+            : `Factura #${id} emitida.`,
       );
       await reload();
     } catch (e: unknown) {
@@ -690,12 +697,24 @@ export default function InvoicesPage() {
                       </Table.Td>
                       <Table.Td>
                         <Group gap={4} wrap="nowrap">
+                          {canEdit && canConfirmDraftX(x) ? (
+                            <Tooltip label="Confirmar recibo">
+                              <ActionIcon
+                                variant="light"
+                                color="blue"
+                                onClick={() => issue(x.id, x.invoice_type, x.status)}
+                                aria-label="Confirmar recibo"
+                              >
+                                <IconCircleCheck size={16} />
+                              </ActionIcon>
+                            </Tooltip>
+                          ) : null}
                           {canEdit && canEmitFiscal(x) ? (
                             <Tooltip label="Emitir factura fiscal">
                               <ActionIcon
                                 variant="light"
                                 color="orange"
-                                onClick={() => issue(x.id, x.invoice_type)}
+                                onClick={() => issue(x.id, x.invoice_type, x.status)}
                                 aria-label="Emitir factura fiscal"
                               >
                                 <IconFileCheck size={16} />

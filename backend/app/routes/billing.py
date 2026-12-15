@@ -137,11 +137,14 @@ def billing_status():
 @jwt_required(optional=True)
 def generate_monthly_invoices():
     """
-    Genera facturas DRAFT (o ISSUED) para conexiones ACTIVE del mes indicado.
+    Genera facturas para conexiones ACTIVE.
+
+    - Recibos X: siempre se emiten (no quedan en borrador).
+    - A/B: borrador salvo `issue: true` (emite con CAE si ARCA está activo).
 
     Body opcional:
     {
-      "issue": true,           // si true las deja ISSUED
+      "issue": true,           // también emitir A/B (X siempre se emite)
       "issue_date": "2026-01-31"
     }
     """
@@ -205,7 +208,8 @@ def generate_monthly_invoices():
         )
         db.session.add(inv)
         db.session.flush()
-        if issue:
+        # X siempre emitido; A/B solo si se pidió emitir directo.
+        if issue or itype == "X":
             try:
                 _issue_auto_invoice(inv, client)
             except Exception as e:
