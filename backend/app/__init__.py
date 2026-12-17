@@ -30,6 +30,7 @@ from .routes.settings import bp as settings_bp
 from .routes.portal import bp as portal_bp
 from .routes.installer import bp as installer_bp
 from .routes import portal_onu  # noqa: F401  (registra las rutas de ONU en el blueprint del portal)
+from .routes import connection_onu  # noqa: F401  (ONU/router desde el backoffice)
 from .routes.mp_webhook import bp as mp_webhook_bp
 from .routes.users import bp as users_bp, roles_bp
 

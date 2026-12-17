@@ -20,8 +20,8 @@ import { useCan } from "../auth";
 import { formatApiError, fmtMoney, connectionStatusLabel, complaintStatusLabel, paymentMethodLabel } from "../format";
 import { fmtDate } from "../datetime";
 import { notifySuccess, notifyError } from "../notify";
-import { Grid, Table, Alert, Group, Stack, TextInput, Select, Switch, Text, Anchor, Pagination, Tabs, ActionIcon, Tooltip, Menu, Skeleton, Box, Divider, Stepper, Avatar, SimpleGrid, Modal, UnstyledButton, Paper, SegmentedControl } from "@mantine/core";
-import { IconDots, IconFileTypePdf, IconMail, IconArrowLeft, IconCash, IconTrash, IconCircleCheck, IconFileCheck, IconBrandWhatsapp, IconMapPin, IconPencil, IconPlugConnectedX, IconRestore, IconAlertTriangle, IconRefresh } from "@tabler/icons-react";
+import { Grid, Table, Alert, Group, Stack, TextInput, Select, Switch, Text, Anchor, Pagination, Tabs, ActionIcon, Tooltip, Menu, Skeleton, Box, Divider, Stepper, Avatar, SimpleGrid, Modal, UnstyledButton, Paper, SegmentedControl, ThemeIcon } from "@mantine/core";
+import { IconDots, IconFileTypePdf, IconMail, IconArrowLeft, IconCash, IconTrash, IconCircleCheck, IconFileCheck, IconBrandWhatsapp, IconMapPin, IconPencil, IconPlugConnectedX, IconRestore, IconAlertTriangle, IconRefresh, IconId, IconPhone, IconAt, IconPlugConnected } from "@tabler/icons-react";
 
 type SortCol = "id" | "full_name" | "dni" | "address" | "phone" | "email" | "debt_total" | "services_status" | "connections_count";
 
@@ -697,38 +697,54 @@ function mapsHref(url?: string | null, lat?: number | null, lng?: number | null)
   return null;
 }
 
-function MetaField(props: { label: string; value: string; href?: string; onClick?: () => void }) {
+function MetaField(props: {
+  label: string;
+  value: string;
+  href?: string;
+  onClick?: () => void;
+  icon?: React.ReactNode;
+  color?: string;
+}) {
   const empty = props.value === "—";
   const valueNode = props.href && !empty ? (
     <Anchor
       href={props.href}
-      size="md"
-      underline="never"
+      size="sm"
+      fw={600}
+      underline="hover"
       c="inherit"
       target={props.href.startsWith("http") ? "_blank" : undefined}
       rel={props.href.startsWith("http") ? "noreferrer" : undefined}
+      style={{ overflowWrap: "anywhere" }}
     >
       {props.value}
     </Anchor>
   ) : (
-    <Text size="md" c={empty ? "dimmed" : props.onClick ? "violet" : undefined}>
+    <Text size="sm" fw={empty ? 400 : 600} c={empty ? "dimmed" : props.onClick ? "violet" : undefined} style={{ overflowWrap: "anywhere" }}>
       {props.value}
     </Text>
   );
-  return (
-    <Stack gap={4}>
-      <Text size="sm" c="dimmed" fw={500}>
-        {props.label}
-      </Text>
-      {props.onClick && !empty ? (
-        <UnstyledButton onClick={props.onClick} style={{ textAlign: "left" }}>
-          {valueNode}
-        </UnstyledButton>
-      ) : (
-        valueNode
-      )}
-    </Stack>
+  const body = (
+    <Group gap="sm" wrap="nowrap" align="flex-start">
+      {props.icon ? (
+        <ThemeIcon variant="light" color={props.color || "gray"} radius="md" size={34} style={{ flexShrink: 0 }}>
+          {props.icon}
+        </ThemeIcon>
+      ) : null}
+      <Stack gap={1} style={{ minWidth: 0 }}>
+        <Text size="xs" c="dimmed" fw={500}>{props.label}</Text>
+        {valueNode}
+      </Stack>
+    </Group>
   );
+  if (props.onClick && !empty) {
+    return (
+      <UnstyledButton onClick={props.onClick} style={{ textAlign: "left", width: "100%" }}>
+        {body}
+      </UnstyledButton>
+    );
+  }
+  return body;
 }
 
 function QuietTh(props: { children: React.ReactNode; align?: "left" | "right" }) {
@@ -1174,14 +1190,14 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
               </SimpleGrid>
             </Stack>
           ) : client ? (
-            <Stack gap="lg">
-              <Group justify="space-between" align="flex-start" wrap="nowrap">
-                <Group gap="sm" wrap="nowrap" align="flex-start" style={{ minWidth: 0 }}>
-                  <ActionIcon variant="subtle" color="gray" size="lg" onClick={props.onBack} aria-label="Volver" mt={4}>
+            <Stack gap="md">
+              <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
+                <Group gap="sm" wrap="nowrap" align="flex-start" style={{ minWidth: 0, flex: 1 }}>
+                  <ActionIcon variant="subtle" color="gray" size="lg" onClick={props.onBack} aria-label="Volver" mt={2}>
                     <IconArrowLeft size={18} />
                   </ActionIcon>
                   <Avatar
-                    size={52}
+                    size={48}
                     radius="xl"
                     color={["violet", "grape", "indigo", "pink", "teal", "gray"][props.clientId % 6]}
                     variant="light"
@@ -1189,21 +1205,27 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                     {initials(client.full_name)}
                   </Avatar>
                   <div style={{ minWidth: 0 }}>
-                    <Text fw={600} fz={22} lh={1.2} truncate>
+                    <Text fw={700} fz={20} lh={1.25} style={{ overflowWrap: "anywhere" }}>
                       {String(client.full_name)}
                     </Text>
-                    <Group gap={6} mt={6} wrap="wrap">
-                      <Text size="md" c="dimmed">{client.kind === "COMPANY" ? "Empresa" : "Persona"}</Text>
-                      <Text size="md" c="dimmed">·</Text>
-                      <Group gap={6} wrap="nowrap">
-                        <Box
-                          w={8}
-                          h={8}
-                          bg={serviceState.color}
-                          style={{ borderRadius: "50%", flexShrink: 0 }}
-                        />
-                        <Text size="md" c="dimmed">{serviceState.label}</Text>
-                      </Group>
+                    <Group gap={8} mt={6} wrap="wrap">
+                      <MutedBadge size="sm" tone="gray">
+                        {client.kind === "COMPANY" ? "Empresa" : "Persona"}
+                      </MutedBadge>
+                      <MutedBadge
+                        size="sm"
+                        tone={
+                          serviceState.color === "green"
+                            ? "green"
+                            : serviceState.color === "red"
+                              ? "red"
+                              : serviceState.color === "yellow"
+                                ? "yellow"
+                                : "gray"
+                        }
+                      >
+                        {serviceState.label}
+                      </MutedBadge>
                       {client.auto_fiscal_invoice ? (
                         <MutedBadge size="sm" tone="lilac">
                           Fiscal {([1, 6].includes(Number(client.iva_condition)) ? "A" : "B")}
@@ -1213,10 +1235,10 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                   </div>
                 </Group>
                 <Group gap="xs" wrap="nowrap">
-                  {canEdit ? <Button variant="default" onClick={props.onEdit}>Editar</Button> : null}
+                  {canEdit ? <Button variant="primaryLight" onClick={props.onEdit}>Editar</Button> : null}
                   <Menu position="bottom-end" withinPortal>
                     <Menu.Target>
-                      <ActionIcon variant="subtle" color="gray" size="lg" aria-label="Más acciones"><IconDots size={18} /></ActionIcon>
+                      <ActionIcon variant="light" color="gray" size="lg" aria-label="Más acciones"><IconDots size={18} /></ActionIcon>
                     </Menu.Target>
                     <Menu.Dropdown>
                       <Menu.Item onClick={reloadDetail}>Recargar</Menu.Item>
@@ -1231,70 +1253,107 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                 </Group>
               </Group>
 
-              <SimpleGrid cols={{ base: 1, xs: 2, sm: 4 }} spacing="md">
-                <MetaField label={doc.label} value={doc.value} />
-                <MetaField
-                  label="Teléfono"
-                  value={displayOrDash(client.phone)}
-                  href={whatsappHref(client.phone) ?? undefined}
-                />
-                <MetaField
-                  label="Email"
-                  value={displayOrDash(client.email)}
-                  href={client.email ? `mailto:${String(client.email)}` : undefined}
-                />
-                <MetaField
-                  label="Ubicación"
-                  value={displayOrDash(locationLabel)}
-                  onClick={locationLabel ? () => setShowLocation(true) : undefined}
-                />
-              </SimpleGrid>
+              <Paper withBorder radius="md" p="md">
+                <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="md">
+                  <MetaField
+                    label={doc.label}
+                    value={doc.value}
+                    icon={<IconId size={18} />}
+                    color="violet"
+                  />
+                  <MetaField
+                    label="Teléfono"
+                    value={displayOrDash(client.phone)}
+                    href={whatsappHref(client.phone) ?? undefined}
+                    icon={whatsappHref(client.phone) ? <IconBrandWhatsapp size={18} /> : <IconPhone size={18} />}
+                    color="teal"
+                  />
+                  <MetaField
+                    label="Email"
+                    value={displayOrDash(client.email)}
+                    href={client.email ? `mailto:${String(client.email)}` : undefined}
+                    icon={<IconAt size={18} />}
+                    color="indigo"
+                  />
+                  <MetaField
+                    label="Ubicación"
+                    value={displayOrDash(locationLabel)}
+                    onClick={locationLabel ? () => setShowLocation(true) : undefined}
+                    icon={<IconMapPin size={18} />}
+                    color="orange"
+                  />
+                </SimpleGrid>
+              </Paper>
 
-              <Divider />
-
-              <Group justify="space-between" align="center" wrap="wrap" gap="sm">
-                <div>
-                  <Text size="md" c="dimmed" fw={500}>
-                    {debt > 0 ? "Pendiente de cobro" : "Cuenta al día"}
-                  </Text>
-                  <Text size="xl" fw={600} lh={1.25} mt={2}>
-                    {fmtMoney(debt)}
-                  </Text>
-                  {Number(client.credit_balance ?? 0) > 0 ? (
-                    <Text size="sm" c="teal" fw={600} mt={4}>
-                      Saldo a favor: {fmtMoney(Number(client.credit_balance))}
-                    </Text>
-                  ) : null}
-                </div>
-                <Group gap={28} wrap="wrap" justify="center" style={{ flex: 1 }}>
-                  {connections.length > 0 ? (
-                    <UnstyledButton onClick={() => setTab("connections")}>
-                      <MutedBadge size="lg" tone="gray" style={{ cursor: "pointer", paddingLeft: 16, paddingRight: 16 }}>
-                        {connections.length} {connections.length === 1 ? "conexión" : "conexiones"}
-                      </MutedBadge>
-                    </UnstyledButton>
-                  ) : null}
-                  {unpaidCount > 0 ? (
-                    <UnstyledButton onClick={() => setTab("billing")}>
-                      <MutedBadge size="lg" tone="yellow" style={{ cursor: "pointer", paddingLeft: 16, paddingRight: 16 }}>
-                        {unpaidCount === 1 ? "1 factura pendiente" : `${unpaidCount} facturas pendientes`}
-                      </MutedBadge>
-                    </UnstyledButton>
-                  ) : null}
-                  {openComplaints > 0 ? (
-                    <UnstyledButton onClick={() => setTab("complaints")}>
-                      <MutedBadge
-                        size="lg"
-                        tone="orange"
-                        leftSection={<IconAlertTriangle size={16} stroke={1.8} />}
-                        style={{ cursor: "pointer", paddingLeft: 16, paddingRight: 16 }}
-                      >
-                        {openComplaints === 1 ? "1 reclamo pendiente" : `${openComplaints} reclamos pendientes`}
-                      </MutedBadge>
-                    </UnstyledButton>
-                  ) : null}
+              <Paper
+                withBorder
+                radius="md"
+                p="md"
+                style={{
+                  background: debt > 0
+                    ? "linear-gradient(135deg, rgba(250, 176, 5, 0.10), rgba(250, 176, 5, 0.02))"
+                    : "linear-gradient(135deg, rgba(18, 184, 134, 0.10), rgba(18, 184, 134, 0.02))",
+                }}
+              >
+                <Group justify="space-between" align="center" wrap="wrap" gap="md">
+                  <Group gap="sm" wrap="nowrap" align="flex-start">
+                    <ThemeIcon
+                      variant="light"
+                      color={debt > 0 ? "yellow" : "teal"}
+                      radius="md"
+                      size={42}
+                    >
+                      <IconCash size={22} />
+                    </ThemeIcon>
+                    <div>
+                      <Text size="xs" c="dimmed" fw={500}>
+                        {debt > 0 ? "Pendiente de cobro" : "Cuenta al día"}
+                      </Text>
+                      <Text fz={22} fw={700} lh={1.2}>
+                        {fmtMoney(debt)}
+                      </Text>
+                      {Number(client.credit_balance ?? 0) > 0 ? (
+                        <Text size="sm" c="teal" fw={600} mt={2}>
+                          Saldo a favor: {fmtMoney(Number(client.credit_balance))}
+                        </Text>
+                      ) : null}
+                    </div>
+                  </Group>
+                  <Group gap="xs" wrap="wrap">
+                    {connections.length > 0 ? (
+                      <UnstyledButton onClick={() => setTab("connections")}>
+                        <MutedBadge
+                          size="lg"
+                          tone="gray"
+                          leftSection={<IconPlugConnected size={14} />}
+                          style={{ cursor: "pointer" }}
+                        >
+                          {connections.length} {connections.length === 1 ? "conexión" : "conexiones"}
+                        </MutedBadge>
+                      </UnstyledButton>
+                    ) : null}
+                    {unpaidCount > 0 ? (
+                      <UnstyledButton onClick={() => setTab("billing")}>
+                        <MutedBadge size="lg" tone="yellow" style={{ cursor: "pointer" }}>
+                          {unpaidCount === 1 ? "1 factura pendiente" : `${unpaidCount} facturas pendientes`}
+                        </MutedBadge>
+                      </UnstyledButton>
+                    ) : null}
+                    {openComplaints > 0 ? (
+                      <UnstyledButton onClick={() => setTab("complaints")}>
+                        <MutedBadge
+                          size="lg"
+                          tone="orange"
+                          leftSection={<IconAlertTriangle size={14} stroke={1.8} />}
+                          style={{ cursor: "pointer" }}
+                        >
+                          {openComplaints === 1 ? "1 reclamo pendiente" : `${openComplaints} reclamos pendientes`}
+                        </MutedBadge>
+                      </UnstyledButton>
+                    ) : null}
+                  </Group>
                 </Group>
-              </Group>
+              </Paper>
             </Stack>
           ) : (
             <Text c="dimmed">No se pudo cargar el cliente.</Text>
