@@ -27,6 +27,7 @@ from .routes.network import bp as network_bp
 from .routes.payments import bp as payments_bp
 from .routes.plans import bp as plans_bp
 from .routes.settings import bp as settings_bp
+from .routes.backup import bp as backup_bp, oauth_bp as backup_oauth_bp
 from .routes.portal import bp as portal_bp
 from .routes.installer import bp as installer_bp
 from .routes import portal_onu  # noqa: F401  (registra las rutas de ONU en el blueprint del portal)
@@ -79,6 +80,8 @@ def create_app() -> Flask:
     app.register_blueprint(payments_bp)
     app.register_blueprint(plans_bp)
     app.register_blueprint(settings_bp)
+    app.register_blueprint(backup_bp)
+    app.register_blueprint(backup_oauth_bp)
     app.register_blueprint(health_bp)
     app.register_blueprint(portal_bp)
     app.register_blueprint(installer_bp)

@@ -16,3 +16,4 @@ from .client_portal import ClientPortalAccount, ClientNotification, MpCheckout  
 from .cashbox import CashCategory, CashClose, CashRecurringExpense, Expense, ManualIncome  # noqa: F401
 
 from .arca import ArcaVoucher  # noqa: F401
+from .backup import BackupRun, BackupSyncedFile  # noqa: F401

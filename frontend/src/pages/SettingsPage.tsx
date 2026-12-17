@@ -43,8 +43,17 @@ import {
   IconRepeat,
   IconCreditCard,
   IconCircleCheck,
-  IconDatabaseImport,
   IconShieldLock,
+  IconCloudUpload,
+  IconBrandGoogleDrive,
+  IconDatabase,
+  IconPhoto,
+  IconClock,
+  IconCopy,
+  IconCheck,
+  IconPlayerPlay,
+  IconKey,
+  IconLink,
 } from "@tabler/icons-react";
 
 type MigrationSummary = {
@@ -87,7 +96,7 @@ type SafetyStatus = {
   staging_safe?: boolean;
 };
 
-type SaveKind = "billing" | "services" | "automation" | "issuerExtra" | "smtp" | "fiscal" | "maps" | "smartolt" | "mp" | "security";
+type SaveKind = "billing" | "services" | "automation" | "issuerExtra" | "smtp" | "fiscal" | "maps" | "smartolt" | "mp" | "security" | "backup";
 type SectionId =
   | "billing"
   | "services"
@@ -101,6 +110,31 @@ type SectionId =
   | "mp"
   | "security"
   | "migration";
+
+type BackupRunRow = {
+  id: number;
+  started_at?: string | null;
+  finished_at?: string | null;
+  status: string;
+  trigger: string;
+  db_bytes: number;
+  files_uploaded: number;
+  files_skipped: number;
+  error?: string | null;
+};
+
+type BackupStatus = {
+  enabled: boolean;
+  run_hour: number;
+  retention_days: number;
+  client_id: string;
+  client_secret_set: boolean;
+  connected: boolean;
+  folder_id: string;
+  folder_name: string;
+  redirect_uri: string;
+  last_run?: BackupRunRow | null;
+};
 
 const SAVE_CONFIRM: Record<SaveKind, { title: string; message: string }> = {
   billing: {
@@ -149,6 +183,11 @@ const SAVE_CONFIRM: Record<SaveKind, { title: string; message: string }> = {
     message:
       "Se guarda si el ingreso pide código (mail o app autenticadora) y las claves de reCAPTCHA. ¿Seguís?",
   },
+  backup: {
+    title: "¿Guardar backup?",
+    message:
+      "Se guardan Client ID/Secret, la hora del backup diario y la retención de dumps. ¿Seguís?",
+  },
 };
 
 const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
@@ -163,7 +202,7 @@ const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "maps", label: "Maps", hint: "API de cobertura y reservas NAP" },
   { id: "smartolt", label: "SmartOLT", hint: "Portal del cliente e instalador" },
   { id: "security", label: "Seguridad", hint: "Código de ingreso y reCAPTCHA" },
-  { id: "migration", label: "Migración", hint: "Backup del sistema anterior" },
+  { id: "migration", label: "Backup y migración", hint: "Drive diario e importación legacy" },
 ];
 
 const SECTION_ICONS: Record<SectionId, React.ComponentType<{ size?: number | string; stroke?: number | string }>> = {
@@ -178,7 +217,7 @@ const SECTION_ICONS: Record<SectionId, React.ComponentType<{ size?: number | str
   maps: IconMapPin,
   smartolt: IconRouter,
   security: IconShieldLock,
-  migration: IconDatabaseImport,
+  migration: IconCloudUpload,
 };
 
 const SECTION_LOGOS: Partial<Record<SectionId, string>> = {
@@ -369,6 +408,21 @@ export default function SettingsPage() {
   const [migrationEmailsOverwrite, setMigrationEmailsOverwrite] = useState(false);
   const [migrationResult, setMigrationResult] = useState<MigrationSummary | null>(null);
   const migrationInputRef = useRef<HTMLInputElement>(null);
+  const [backupClientId, setBackupClientId] = useState("");
+  const [backupClientSecret, setBackupClientSecret] = useState("");
+  const [backupSecretSet, setBackupSecretSet] = useState(false);
+  const [backupEnabled, setBackupEnabled] = useState(false);
+  const [backupHour, setBackupHour] = useState(3);
+  const [backupRetention, setBackupRetention] = useState(14);
+  const [backupConnected, setBackupConnected] = useState(false);
+  const [backupFolderId, setBackupFolderId] = useState("");
+  const [backupFolderName, setBackupFolderName] = useState("Connect-backups");
+  const [backupRedirectUri, setBackupRedirectUri] = useState("");
+  const [backupLastRun, setBackupLastRun] = useState<BackupRunRow | null>(null);
+  const [backupRuns, setBackupRuns] = useState<BackupRunRow[]>([]);
+  const [backupRunning, setBackupRunning] = useState(false);
+  const [backupConnecting, setBackupConnecting] = useState(false);
+  const [backupUriCopied, setBackupUriCopied] = useState(false);
 
   async function reload() {
     setError(null);
@@ -507,6 +561,30 @@ export default function SettingsPage() {
       } catch {
         setMigrationStatus(null);
       }
+      try {
+        const bak = (await api.getBackupStatus()) as BackupStatus;
+        setBackupClientId(bak.client_id || "");
+        setBackupClientSecret("");
+        setBackupSecretSet(Boolean(bak.client_secret_set));
+        setBackupEnabled(Boolean(bak.enabled));
+        setBackupHour(typeof bak.run_hour === "number" ? bak.run_hour : 3);
+        setBackupRetention(typeof bak.retention_days === "number" ? bak.retention_days : 14);
+        setBackupConnected(Boolean(bak.connected));
+        setBackupFolderId(bak.folder_id || "");
+        setBackupFolderName(bak.folder_name || "Connect-backups");
+        setBackupRedirectUri(bak.redirect_uri || "");
+        setBackupLastRun(bak.last_run || null);
+        try {
+          const runs = (await api.listBackupRuns(8)) as { items?: BackupRunRow[] };
+          setBackupRuns(Array.isArray(runs.items) ? runs.items : []);
+        } catch {
+          setBackupRuns(bak.last_run ? [bak.last_run] : []);
+        }
+      } catch {
+        setBackupConnected(false);
+        setBackupLastRun(null);
+        setBackupRuns([]);
+      }
     } catch (e: unknown) {
       setError(formatApiError(e));
     } finally {
@@ -516,6 +594,24 @@ export default function SettingsPage() {
 
   useEffect(() => {
     reload();
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauth = params.get("backup_oauth");
+    if (!oauth) return;
+    if (oauth === "ok") {
+      notifySuccess("Google Drive conectado.", "Backup");
+      setSection("migration");
+      void reload();
+    } else if (oauth === "error") {
+      setError(params.get("message") || "No se pudo conectar Google Drive.");
+      setSection("migration");
+    }
+    params.delete("backup_oauth");
+    params.delete("message");
+    const next = params.toString();
+    window.history.replaceState({}, "", `${window.location.pathname}${next ? `?${next}` : ""}`);
   }, []);
 
   async function saveBilling() {
@@ -676,6 +772,33 @@ export default function SettingsPage() {
       await api.putSettings(values);
       setSuccess("Seguridad guardada.");
       notifySuccess("Seguridad guardada.");
+      setSection(null);
+      await reload();
+    } catch (e: unknown) {
+      setError(formatApiError(e));
+    }
+  }
+
+  async function saveBackup() {
+    setError(null);
+    setSuccess(null);
+    try {
+      const payload: {
+        enabled: boolean;
+        run_hour: number;
+        retention_days: number;
+        client_id: string;
+        client_secret?: string;
+      } = {
+        enabled: backupEnabled,
+        run_hour: backupHour,
+        retention_days: backupRetention,
+        client_id: backupClientId.trim(),
+      };
+      if (backupClientSecret.trim()) payload.client_secret = backupClientSecret.trim();
+      await api.putBackupConfig(payload);
+      setSuccess("Backup guardado.");
+      notifySuccess("Backup guardado.");
       setSection(null);
       await reload();
     } catch (e: unknown) {
@@ -907,6 +1030,7 @@ export default function SettingsPage() {
         else if (kind === "smartolt") await saveSmartolt();
         else if (kind === "mp") await saveMp();
         else if (kind === "security") await saveSecurity();
+        else if (kind === "backup") await saveBackup();
         else await saveFacturacionFiscal();
       },
     });
@@ -989,17 +1113,23 @@ export default function SettingsPage() {
       badge: loginSecondFactor ? "Verificación" : "Solo contraseña",
     },
     migration: {
-      line: migrationStatus?.last_filename
-        ? migrationStatus.last_filename
-        : migrationStatus?.legacy_ready
-          ? "Backup cargado en legacy"
-          : "Subí el .sql de MikroWisp",
-      tone: migrationStatus?.last_summary ? "green" : migrationStatus?.legacy_ready ? "yellow" : "gray",
-      badge: migrationStatus?.last_summary
-        ? `${migrationStatus.last_summary.clients} clientes`
-        : migrationStatus?.legacy_ready
-          ? "Sin analizar"
-          : "Sin backup",
+      line: backupConnected
+        ? (backupEnabled
+          ? `Drive diario ${String(backupHour).padStart(2, "0")}:00`
+          : "Drive conectado · backup manual")
+        : (migrationStatus?.last_summary
+          ? `Migración lista · ${migrationStatus.last_summary.clients} clientes`
+          : "Copia a Drive e importación legacy"),
+      tone: backupConnected
+        ? (backupLastRun?.status === "FAILED" ? "red" : backupEnabled ? "green" : "lilac")
+        : migrationStatus?.last_summary
+          ? "yellow"
+          : "gray",
+      badge: backupConnected
+        ? (backupLastRun?.status === "FAILED" ? "Falló" : backupEnabled ? "Backup activo" : "Drive OK")
+        : migrationStatus?.last_summary
+          ? "Migración"
+          : "Sin Drive",
     },
   };
 
@@ -1891,6 +2021,359 @@ export default function SettingsPage() {
 
           {section === "migration" ? (
             <Stack gap="lg">
+              <Text size="xs" fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: "0.06em" }}>
+                Backup a Google Drive
+              </Text>
+              <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
+                <Paper withBorder p="sm" radius="md">
+                  <Group gap={8} wrap="nowrap" mb={4}>
+                    <ThemeIcon variant="light" color="teal" size={32} radius="md">
+                      <IconDatabase size={18} stroke={1.5} />
+                    </ThemeIcon>
+                    <Text size="xs" fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: "0.04em" }}>Base</Text>
+                  </Group>
+                  <Text size="sm" fw={600}>Dump MySQL diario</Text>
+                  <Text size="xs" c="dimmed">Completo, comprimido (.sql.gz)</Text>
+                </Paper>
+                <Paper withBorder p="sm" radius="md">
+                  <Group gap={8} wrap="nowrap" mb={4}>
+                    <ThemeIcon variant="light" color="orange" size={32} radius="md">
+                      <IconPhoto size={18} stroke={1.5} />
+                    </ThemeIcon>
+                    <Text size="xs" fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: "0.04em" }}>Fotos</Text>
+                  </Group>
+                  <Text size="sm" fw={600}>Caja incremental</Text>
+                  <Text size="xs" c="dimmed">Solo nuevas o modificadas</Text>
+                </Paper>
+                <Paper withBorder p="sm" radius="md">
+                  <Group gap={8} wrap="nowrap" mb={4}>
+                    <ThemeIcon variant="light" color={backupConnected ? "green" : "gray"} size={32} radius="md">
+                      <IconBrandGoogleDrive size={18} stroke={1.5} />
+                    </ThemeIcon>
+                    <Text size="xs" fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: "0.04em" }}>Drive</Text>
+                  </Group>
+                  <Text size="sm" fw={600}>{backupConnected ? backupFolderName : "Sin conectar"}</Text>
+                  <Text size="xs" c="dimmed">
+                    {backupConnected
+                      ? (backupEnabled ? `Auto ${String(backupHour).padStart(2, "0")}:00` : "Solo manual")
+                      : "Falta OAuth"}
+                  </Text>
+                </Paper>
+              </SimpleGrid>
+
+              <Paper withBorder p="md" radius="md">
+                <Group gap="sm" wrap="nowrap" align="flex-start" mb="md">
+                  <ThemeIcon variant="light" color="blue" size={42} radius="md">
+                    <IconBrandGoogleDrive size={22} stroke={1.5} />
+                  </ThemeIcon>
+                  <Box style={{ flex: 1 }}>
+                    <Group gap={8} mb={2}>
+                      <Text size="sm" fw={600}>Google Drive</Text>
+                      <MutedBadge tone={backupConnected ? "green" : "gray"} size="sm">
+                        {backupConnected ? "Conectado" : "Sin conectar"}
+                      </MutedBadge>
+                    </Group>
+                    <Text size="xs" c="dimmed">
+                      Creá un cliente OAuth “Aplicación web” en Google Cloud y pegá acá el Client ID y el Secret.
+                      No se respalda el <code>.env</code> del servidor.
+                    </Text>
+                  </Box>
+                </Group>
+
+                <Paper withBorder p="sm" radius="md" mb="md" bg="var(--mantine-color-gray-0)">
+                  <Group gap={8} mb={6} wrap="nowrap">
+                    <ThemeIcon variant="transparent" color="gray" size={22}>
+                      <IconLink size={16} stroke={1.5} />
+                    </ThemeIcon>
+                    <Text size="xs" fw={600}>URI de redirección autorizada</Text>
+                  </Group>
+                  <Text size="xs" c="dimmed" mb={8}>
+                    En Google Cloud → Credenciales → tu cliente OAuth, agregá exactamente esta URI:
+                  </Text>
+                  <Group gap={8} wrap="nowrap" align="flex-start">
+                    <Text
+                      size="xs"
+                      ff="monospace"
+                      style={{ flex: 1, wordBreak: "break-all", lineHeight: 1.45 }}
+                    >
+                      {backupRedirectUri || "…"}
+                    </Text>
+                    <ActionIcon
+                      variant="light"
+                      color={backupUriCopied ? "teal" : "gray"}
+                      size="sm"
+                      aria-label="Copiar URI"
+                      onClick={async () => {
+                        if (!backupRedirectUri) return;
+                        try {
+                          await navigator.clipboard.writeText(backupRedirectUri);
+                          setBackupUriCopied(true);
+                          window.setTimeout(() => setBackupUriCopied(false), 1600);
+                        } catch {
+                          /* ignore */
+                        }
+                      }}
+                    >
+                      {backupUriCopied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                    </ActionIcon>
+                  </Group>
+                </Paper>
+
+                <Stack gap="sm">
+                  <Field
+                    label="Client ID"
+                    value={backupClientId}
+                    onChange={setBackupClientId}
+                    placeholder="xxxxx.apps.googleusercontent.com"
+                  />
+                  <PasswordInput
+                    label="Client Secret"
+                    description={backupSecretSet ? "Ya hay un secret cargado. Dejá vacío para conservarlo." : "Secret del cliente OAuth web."}
+                    value={backupClientSecret}
+                    onChange={(e) => setBackupClientSecret(e.currentTarget.value)}
+                    placeholder={backupSecretSet ? "••••••••  (cargado)" : "GOCSPX-…"}
+                    leftSection={<IconKey size={14} />}
+                  />
+                </Stack>
+
+                <Group justify="space-between" mt="md" wrap="wrap">
+                  <Group gap="sm">
+                    {backupConnected ? (
+                      <Button
+                        variant="default"
+                        disabled={!canEditSettings}
+                        onClick={() => {
+                          setConfirm({
+                            title: "¿Desconectar Google Drive?",
+                            message: "Se borra el token. Los archivos ya subidos quedan en Drive.",
+                            confirmLabel: "Desconectar",
+                            danger: true,
+                            onConfirm: async () => {
+                              setError(null);
+                              try {
+                                await api.disconnectBackupDrive();
+                                notifySuccess("Drive desconectado.", "Backup");
+                                await reload();
+                              } catch (e: unknown) {
+                                setError(formatApiError(e));
+                              }
+                            },
+                          });
+                        }}
+                      >
+                        Desconectar
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="primaryLight"
+                        loading={backupConnecting}
+                        disabled={!canEditSettings || !backupClientId.trim()}
+                        onClick={async () => {
+                          setError(null);
+                          setBackupConnecting(true);
+                          try {
+                            if (backupClientId.trim() || backupClientSecret.trim()) {
+                              await api.putBackupConfig({
+                                client_id: backupClientId.trim(),
+                                ...(backupClientSecret.trim() ? { client_secret: backupClientSecret.trim() } : {}),
+                              });
+                            }
+                            const res = (await api.startBackupOAuth()) as { url?: string };
+                            if (!res.url) throw new Error("No se recibió la URL de Google.");
+                            window.location.href = res.url;
+                          } catch (e: unknown) {
+                            setError(formatApiError(e));
+                            setBackupConnecting(false);
+                          }
+                        }}
+                      >
+                        <Group gap={8} wrap="nowrap">
+                          <IconBrandGoogleDrive size={16} />
+                          Conectar Google Drive
+                        </Group>
+                      </Button>
+                    )}
+                  </Group>
+                  {backupFolderId ? (
+                    <Text size="xs" c="dimmed">Carpeta · {backupFolderId.slice(0, 12)}…</Text>
+                  ) : null}
+                </Group>
+              </Paper>
+
+              <Paper withBorder p="md" radius="md">
+                <Group gap="sm" wrap="nowrap" align="flex-start" mb="md">
+                  <ThemeIcon variant="light" color="violet" size={42} radius="md">
+                    <IconClock size={22} stroke={1.5} />
+                  </ThemeIcon>
+                  <Box style={{ flex: 1 }}>
+                    <Group gap={8} mb={2}>
+                      <Text size="sm" fw={600}>Programación</Text>
+                      <MutedBadge tone={backupEnabled ? "green" : "gray"} size="sm">
+                        {backupEnabled ? `${String(backupHour).padStart(2, "0")}:00` : "Manual"}
+                      </MutedBadge>
+                    </Group>
+                    <Text size="xs" c="dimmed">
+                      Si está activo, corre una vez por día a la hora local de la app. Los dumps viejos se borran;
+                      las fotos se acumulan.
+                    </Text>
+                  </Box>
+                </Group>
+                <Switch
+                  label="Backup diario automático"
+                  description="Misma lógica que la automatización de facturas: el hilo revisa cada minuto."
+                  checked={backupEnabled}
+                  onChange={(e) => setBackupEnabled(e.currentTarget.checked)}
+                  disabled={!canEditSettings}
+                  mb="md"
+                />
+                <Grid>
+                  <Grid.Col span={{ base: 12, sm: 6 }}>
+                    <NumberInput
+                      label="Hora (0–23)"
+                      description="Hora local de la app."
+                      value={backupHour}
+                      onChange={(v) =>
+                        setBackupHour(typeof v === "number" && !Number.isNaN(v) ? Math.min(23, Math.max(0, v)) : 3)
+                      }
+                      min={0}
+                      max={23}
+                      disabled={!canEditSettings || !backupEnabled}
+                    />
+                  </Grid.Col>
+                  <Grid.Col span={{ base: 12, sm: 6 }}>
+                    <NumberInput
+                      label="Retención dumps DB (días)"
+                      description="Las fotos de caja no se borran."
+                      value={backupRetention}
+                      onChange={(v) =>
+                        setBackupRetention(typeof v === "number" && !Number.isNaN(v) ? Math.min(365, Math.max(1, v)) : 14)
+                      }
+                      min={1}
+                      max={365}
+                      disabled={!canEditSettings}
+                    />
+                  </Grid.Col>
+                </Grid>
+              </Paper>
+
+              <Paper withBorder p="md" radius="md">
+                <Group gap="sm" wrap="nowrap" align="flex-start" mb="md">
+                  <ThemeIcon
+                    variant="light"
+                    color={
+                      backupLastRun?.status === "COMPLETED"
+                        ? "teal"
+                        : backupLastRun?.status === "FAILED"
+                          ? "red"
+                          : "gray"
+                    }
+                    size={42}
+                    radius="md"
+                  >
+                    <IconCloudUpload size={22} stroke={1.5} />
+                  </ThemeIcon>
+                  <Box style={{ flex: 1 }}>
+                    <Group gap={8} mb={2}>
+                      <Text size="sm" fw={600}>Última corrida</Text>
+                      {backupLastRun ? (
+                        <MutedBadge
+                          tone={
+                            backupLastRun.status === "COMPLETED"
+                              ? "green"
+                              : backupLastRun.status === "FAILED"
+                                ? "red"
+                                : "lilac"
+                          }
+                          size="sm"
+                        >
+                          {backupLastRun.status}
+                        </MutedBadge>
+                      ) : (
+                        <MutedBadge tone="gray" size="sm">Sin corridas</MutedBadge>
+                      )}
+                    </Group>
+                    {backupLastRun ? (
+                      <Text size="xs" c="dimmed">
+                        {backupLastRun.trigger === "MANUAL" ? "Manual" : "Programado"}
+                        {" · "}
+                        DB {Math.max(1, Math.round((backupLastRun.db_bytes || 0) / 1024))} KB
+                        {" · "}
+                        {backupLastRun.files_uploaded} subidos · {backupLastRun.files_skipped} omitidos
+                      </Text>
+                    ) : (
+                      <Text size="xs" c="dimmed">Todavía no se ejecutó ningún backup.</Text>
+                    )}
+                    {backupLastRun?.error ? (
+                      <Text size="xs" c="red" mt={6}>{backupLastRun.error}</Text>
+                    ) : null}
+                  </Box>
+                </Group>
+                <Button
+                  variant="primary"
+                  loading={backupRunning}
+                  disabled={!canEditSettings || !backupConnected}
+                  onClick={() => {
+                    setConfirm({
+                      title: "¿Ejecutar backup ahora?",
+                      message: "Se hace dump de MySQL y se sincronizan las fotos nuevas/modificadas a Drive.",
+                      confirmLabel: "Ejecutar",
+                      onConfirm: async () => {
+                        setError(null);
+                        setBackupRunning(true);
+                        try {
+                          const res = (await api.runBackupNow()) as { run?: BackupRunRow };
+                          if (res.run) setBackupLastRun(res.run);
+                          notifySuccess("Backup completado.", "Backup");
+                          await reload();
+                        } catch (e: unknown) {
+                          setError(formatApiError(e));
+                          await reload();
+                        } finally {
+                          setBackupRunning(false);
+                        }
+                      },
+                    });
+                  }}
+                >
+                  <Group gap={8} wrap="nowrap">
+                    <IconPlayerPlay size={16} />
+                    Ejecutar ahora
+                  </Group>
+                </Button>
+                {backupRuns.length > 1 ? (
+                  <Stack gap={6} mt="md">
+                    <Text size="xs" fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: "0.06em" }}>
+                      Historial
+                    </Text>
+                    {backupRuns.slice(0, 5).map((r) => (
+                      <Group key={r.id} justify="space-between" wrap="nowrap" gap="sm">
+                        <Group gap={8} wrap="nowrap">
+                          <MutedBadge
+                            tone={r.status === "COMPLETED" ? "green" : r.status === "FAILED" ? "red" : "lilac"}
+                            size="sm"
+                          >
+                            {r.status === "COMPLETED" ? "OK" : r.status === "FAILED" ? "Error" : r.status}
+                          </MutedBadge>
+                          <Text size="sm">#{r.id} · {r.trigger === "MANUAL" ? "Manual" : "Auto"}</Text>
+                        </Group>
+                        <Text size="xs" c="dimmed">
+                          ↑{r.files_uploaded} / skip {r.files_skipped}
+                        </Text>
+                      </Group>
+                    ))}
+                  </Stack>
+                ) : null}
+              </Paper>
+
+              <Group justify="flex-end">
+                {saveButton("backup", "Guardar backup")}
+              </Group>
+
+              <Divider
+                label="Migración desde MikroWisp (una sola vez)"
+                labelPosition="center"
+              />
+
               {migrationResult ? (
                 <Alert
                   color="green"

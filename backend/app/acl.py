@@ -51,7 +51,7 @@ MODULE_LABELS = {m: label for m, label, _ in MODULES}
 MODULE_ACTIONS = {m: actions for m, _, actions in MODULES}
 
 # Blueprints sin control del ACL (tienen su propia autenticación o son públicos).
-PUBLIC_BLUEPRINTS = {"auth", "portal", "installer", "mp_webhook", "maps_webhooks", "health"}
+PUBLIC_BLUEPRINTS = {"auth", "portal", "installer", "mp_webhook", "maps_webhooks", "health", "backup_oauth"}
 
 BLUEPRINT_MODULE = {
     "dashboard": "dashboard",
@@ -70,6 +70,7 @@ BLUEPRINT_MODULE = {
     "jobs": "jobs",
     "logs": "logs",
     "settings": "settings",
+    "backup": "settings",
     "users": "users",
     "roles": "users",
 }
@@ -91,6 +92,7 @@ _ENTITY = {
     "jobs": "tarea",
     "logs": "configuración de logs",
     "settings": "configuración",
+    "backup": "backup",
     "users": "usuario",
     "roles": "rol",
 }

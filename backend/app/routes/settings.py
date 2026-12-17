@@ -30,6 +30,9 @@ _HIDDEN_KV = (
     "maps.webhook_secret",
     "smartolt.api_key",
     "security.recaptcha_secret_key",
+    "backup.google.client_secret",
+    "backup.google.refresh_token",
+    "backup.google.oauth_state",
 )
 _MAX_CERT_BYTES = 80_000
 _RECAPTCHA_KEY_RE = re.compile(r"6L[A-Za-z0-9_-]{38}")
