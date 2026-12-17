@@ -755,6 +755,31 @@ export const api = {
     });
   },
 
+  getBackupStatus() {
+    return request("/api/backup/status");
+  },
+  putBackupConfig(payload: {
+    enabled?: boolean;
+    run_hour?: number;
+    retention_days?: number;
+    client_id?: string;
+    client_secret?: string;
+  }) {
+    return request("/api/backup/config", { method: "PUT", body: JSON.stringify(payload) });
+  },
+  startBackupOAuth() {
+    return request("/api/backup/oauth/start");
+  },
+  disconnectBackupDrive() {
+    return request("/api/backup/disconnect", { method: "POST", body: "{}" });
+  },
+  runBackupNow() {
+    return request("/api/backup/run-now", { method: "POST", body: "{}" });
+  },
+  listBackupRuns(limit = 10) {
+    return request(`/api/backup/runs?limit=${limit}`);
+  },
+
   // billing
   generateBilling(payload: any) {
     return request("/api/billing/generate", { method: "POST", body: JSON.stringify(payload) });
