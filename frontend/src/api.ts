@@ -413,6 +413,21 @@ export const api = {
   getConnectionMtStatus(id: number) {
     return request(`/api/connections/${id}/mt_status`);
   },
+  getConnectionOnu(id: number) {
+    return request(`/api/connections/${id}/onu`);
+  },
+  getConnectionOnuWifi(id: number) {
+    return request(`/api/connections/${id}/onu/wifi`);
+  },
+  setConnectionOnuWifi(id: number, payload: { band: string; ssid: string; password: string }) {
+    return request(`/api/connections/${id}/onu/wifi`, { method: "POST", body: JSON.stringify(payload) });
+  },
+  rebootConnectionOnu(id: number) {
+    return request(`/api/connections/${id}/onu/reboot`, { method: "POST" });
+  },
+  getConnectionOnuHosts(id: number) {
+    return request(`/api/connections/${id}/onu/hosts`);
+  },
   cutConnection(id: number, cut_profile?: string) {
     return request(`/api/connections/${id}/cut`, {
       method: "POST",
