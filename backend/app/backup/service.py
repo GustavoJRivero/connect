@@ -9,7 +9,7 @@ import subprocess
 from datetime import datetime, timedelta
 from urllib.parse import unquote, urlparse
 
-from flask import current_app
+from flask import current_app, has_request_context, request
 
 from ..extensions import db
 from ..models.backup import BackupRun, BackupSyncedFile
@@ -61,8 +61,24 @@ def backup_config() -> dict:
     }
 
 
+def _is_local(value: str) -> bool:
+    return "localhost" in value or "127.0.0.1" in value
+
+
+def _request_origin() -> str:
+    if not has_request_context():
+        return ""
+    proto = (request.headers.get("X-Forwarded-Proto") or request.scheme or "http").split(",")[0].strip()
+    host = (request.headers.get("X-Forwarded-Host") or request.host or "").split(",")[0].strip()
+    return f"{proto}://{host}" if host else ""
+
+
 def oauth_redirect_uri() -> str:
     base = (current_app.config.get("API_PUBLIC_URL") or "").rstrip("/")
+    if not base or _is_local(base):
+        req_origin = _request_origin()
+        if req_origin and (not base or not _is_local(req_origin)):
+            base = req_origin
     if not base:
         base = "http://localhost:5001"
     return f"{base}/api/backup/oauth/callback"
