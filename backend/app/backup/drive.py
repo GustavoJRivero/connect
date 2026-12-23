@@ -25,6 +25,32 @@ class DriveError(Exception):
         self.message = message
 
 
+def _http_error_detail(e: HttpError) -> str:
+    reason = ""
+    message = ""
+    try:
+        import json
+
+        payload = json.loads(e.content.decode("utf-8")) if e.content else {}
+        err = payload.get("error") or {}
+        message = err.get("message") or ""
+        errors = err.get("errors") or []
+        if errors:
+            reason = errors[0].get("reason") or ""
+        details = err.get("details") or []
+        for d in details:
+            if d.get("reason"):
+                reason = reason or d["reason"]
+    except Exception:
+        pass
+    if reason in ("accessNotConfigured", "SERVICE_DISABLED") or "has not been used" in message or "is disabled" in message:
+        return "La Google Drive API no está habilitada en el proyecto de Google Cloud. Habilitala en APIs y servicios → Biblioteca → Google Drive API y volvé a conectar."
+    if reason in ("insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"):
+        return "El permiso otorgado no alcanza. Desconectá y volvé a conectar Google Drive aceptando el acceso."
+    status = getattr(e.resp, "status", "")
+    return f"Error {status} de Google Drive: {message or reason or 'sin detalle'}"
+
+
 def _flow(client_id: str, client_secret: str, redirect_uri: str) -> Flow:
     return Flow.from_client_config(
         {
@@ -101,7 +127,7 @@ def ensure_folder(creds: Credentials, name: str, parent_id: str | None = None) -
             .execute()
         )
     except HttpError as e:
-        raise DriveError("drive_list_failed", f"No se pudo listar carpetas en Drive: {e}") from e
+        raise DriveError("drive_list_failed", f"No se pudo listar carpetas en Drive: {_http_error_detail(e)}") from e
     files = res.get("files") or []
     if files:
         return files[0]["id"]
@@ -111,7 +137,7 @@ def ensure_folder(creds: Credentials, name: str, parent_id: str | None = None) -
     try:
         created = svc.files().create(body=meta, fields="id").execute()
     except HttpError as e:
-        raise DriveError("drive_create_folder_failed", f"No se pudo crear la carpeta «{name}»: {e}") from e
+        raise DriveError("drive_create_folder_failed", f"No se pudo crear la carpeta «{name}»: {_http_error_detail(e)}") from e
     return created["id"]
 
 
@@ -169,7 +195,7 @@ def upload_bytes(
         )
         return created["id"]
     except HttpError as e:
-        raise DriveError("drive_upload_failed", f"No se pudo subir «{name}»: {e}") from e
+        raise DriveError("drive_upload_failed", f"No se pudo subir «{name}»: {_http_error_detail(e)}") from e
 
 
 def list_files_in_folder(creds: Credentials, folder_id: str, name_prefix: str = "") -> list[dict]:
@@ -197,7 +223,7 @@ def list_files_in_folder(creds: Credentials, folder_id: str, name_prefix: str = 
             if not page_token:
                 break
     except HttpError as e:
-        raise DriveError("drive_list_failed", f"No se pudo listar archivos: {e}") from e
+        raise DriveError("drive_list_failed", f"No se pudo listar archivos: {_http_error_detail(e)}") from e
     return out
 
 

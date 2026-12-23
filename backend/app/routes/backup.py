@@ -16,6 +16,8 @@ from ..models.backup import BackupRun
 from ..models.setting import Setting
 from ..timezone import iso_utc
 
+ADMIN_SETTINGS_PATH = "/4dmin/settings"
+
 bp = Blueprint("backup", __name__, url_prefix="/api/backup")
 # Callback OAuth sin JWT (redirect de Google).
 oauth_bp = Blueprint("backup_oauth", __name__, url_prefix="/api/backup")
@@ -71,7 +73,7 @@ def _frontend_settings_url(query: str = "") -> str:
             base = f"{proto}://{host}"
     if not base:
         base = "http://localhost:3000"
-    path = f"{base}/settings"
+    path = f"{base}{ADMIN_SETTINGS_PATH}"
     return f"{path}?{query}" if query else path
 
 
