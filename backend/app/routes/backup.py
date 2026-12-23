@@ -63,7 +63,14 @@ def _frontend_settings_url(query: str = "") -> str:
     if isinstance(origins, (list, tuple)) and origins:
         base = str(origins[0]).rstrip("/")
     if not base:
-        base = (current_app.config.get("PORTAL_PUBLIC_URL") or "http://localhost:3000").rstrip("/")
+        base = (current_app.config.get("PORTAL_PUBLIC_URL") or "").rstrip("/")
+    if not base:
+        proto = (request.headers.get("X-Forwarded-Proto") or request.scheme or "http").split(",")[0].strip()
+        host = (request.headers.get("X-Forwarded-Host") or request.host or "").split(",")[0].strip()
+        if host:
+            base = f"{proto}://{host}"
+    if not base:
+        base = "http://localhost:3000"
     path = f"{base}/settings"
     return f"{path}?{query}" if query else path
 
