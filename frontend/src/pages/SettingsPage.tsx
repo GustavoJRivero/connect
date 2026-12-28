@@ -5,6 +5,7 @@ import { useCan } from "../auth";
 import { formatApiError, formatArcaMessage } from "../format";
 import { notifySuccess } from "../notify";
 import { ConfirmDialog, ConfirmState } from "../components/ConfirmDialog";
+import { MercadoPagoSettings, type MpCheck, type MpForm } from "../components/MercadoPagoSettings";
 import { PonPortRulesEditor } from "../components/PonPortRulesEditor";
 import { ParamsTab } from "../components/AccountingParams";
 import {
@@ -166,7 +167,7 @@ const SAVE_CONFIRM: Record<SaveKind, { title: string; message: string }> = {
   },
   mp: {
     title: "¿Guardar Mercado Pago?",
-    message: "Se guardarán el access token, la public key y la URL de webhook. ¿Seguís?",
+    message: "Se guardarán las credenciales, los avisos y la comisión que paga el cliente. La comisión se aplica a los próximos pagos. ¿Seguís?",
   },
   maps: {
     title: "¿Guardar Maps?",
@@ -188,6 +189,15 @@ const SAVE_CONFIRM: Record<SaveKind, { title: string; message: string }> = {
     message:
       "Se guardan Client ID/Secret, la hora del backup diario y la retención de dumps. ¿Seguís?",
   },
+};
+
+const EMPTY_MP: MpForm = {
+  access_token: "",
+  public_key: "",
+  webhook_url: "",
+  webhook_secret: "",
+  portal_url: "",
+  fee_percent: 0,
 };
 
 const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
@@ -384,11 +394,13 @@ export default function SettingsPage() {
   const [arcaKeyReady, setArcaKeyReady] = useState(false);
   const [arcaCertName, setArcaCertName] = useState("");
   const [arcaKeyName, setArcaKeyName] = useState("");
-  const [mp, setMp] = useState({ access_token: "", public_key: "", webhook_url: "", webhook_secret: "", portal_url: "" });
+  const [mp, setMp] = useState<MpForm>(EMPTY_MP);
+  const [mpLoadedPublicKey, setMpLoadedPublicKey] = useState("");
   const [mpTokenReady, setMpTokenReady] = useState(false);
   const [mpWebhookSecretReady, setMpWebhookSecretReady] = useState(false);
   const [mpSource, setMpSource] = useState("");
-  const [mpCheckMsg, setMpCheckMsg] = useState<string | null>(null);
+  const [mpCheck, setMpCheck] = useState<MpCheck | null>(null);
+  const [mpChecking, setMpChecking] = useState(false);
   const [recaptcha, setRecaptcha] = useState({ site_key: "", secret_key: "" });
   const [recaptchaSecretReady, setRecaptchaSecretReady] = useState(false);
   const [recaptchaEnabled, setRecaptchaEnabled] = useState(false);
@@ -476,17 +488,20 @@ export default function SettingsPage() {
           webhook_url: mpRes["mp.webhook_url"] ?? "",
           webhook_secret: "",
           portal_url: mpRes["mp.portal_url"] ?? "",
+          fee_percent: Number(mpRes["mp.fee_percent"]) || 0,
         });
+        setMpLoadedPublicKey(mpRes["mp.public_key"] ?? "");
         setMpTokenReady(String(mpRes["mp.access_token_ready"] ?? "").toLowerCase() === "true");
         setMpWebhookSecretReady(String(mpRes["mp.webhook_secret_ready"] ?? "").toLowerCase() === "true");
         setMpSource(mpRes["mp.source"] ?? "");
-        setMpCheckMsg(null);
+        setMpCheck(null);
       } catch {
-        setMp({ access_token: "", public_key: "", webhook_url: "", webhook_secret: "", portal_url: "" });
+        setMp(EMPTY_MP);
+        setMpLoadedPublicKey("");
         setMpTokenReady(false);
         setMpWebhookSecretReady(false);
         setMpSource("");
-        setMpCheckMsg(null);
+        setMpCheck(null);
       }
 
       try {
@@ -728,14 +743,20 @@ export default function SettingsPage() {
   }
 
   async function verifyMp() {
-    setMpCheckMsg(null);
+    setMpCheck(null);
     setError(null);
+    setMpChecking(true);
     try {
       const res = (await api.checkMp()) as { ok?: boolean; message?: string };
-      setMpCheckMsg(res.message || (res.ok ? "Credenciales válidas." : "Credenciales inválidas."));
+      setMpCheck({
+        ok: Boolean(res.ok),
+        message: res.message || (res.ok ? "Credenciales válidas." : "Credenciales inválidas."),
+      });
     } catch (e: unknown) {
       const err = e as { message?: string; data?: { message?: string } };
-      setMpCheckMsg(err.data?.message || err.message || formatApiError(e));
+      setMpCheck({ ok: false, message: err.data?.message || err.message || formatApiError(e) });
+    } finally {
+      setMpChecking(false);
     }
   }
 
@@ -744,10 +765,15 @@ export default function SettingsPage() {
     setSuccess(null);
     try {
       const values: Record<string, string> = {
-        "mp.public_key": mp.public_key.trim(),
         "mp.webhook_url": mp.webhook_url.trim(),
         "mp.portal_url": mp.portal_url.trim(),
+        "mp.fee_percent": String(mp.fee_percent),
       };
+      // Si el par viene del .env, guardar solo la public key dejaría al panel mandando sin token.
+      const publicKey = mp.public_key.trim();
+      if (mpSource !== "env" || mp.access_token.trim() || publicKey !== mpLoadedPublicKey.trim()) {
+        values["mp.public_key"] = publicKey;
+      }
       if (mp.access_token.trim()) values["mp.access_token"] = mp.access_token.trim();
       if (mp.webhook_secret.trim()) values["mp.webhook_secret"] = mp.webhook_secret.trim();
       await api.putSettings(values);
@@ -1077,8 +1103,10 @@ export default function SettingsPage() {
     },
     mp: {
       line: mpTokenReady && mp.public_key.trim()
-        ? "Credenciales cargadas"
-        : "Access token, public key y webhook",
+        ? mp.fee_percent > 0
+          ? `Comisión al cliente: ${mp.fee_percent.toLocaleString("es-AR")}%`
+          : "Credenciales cargadas, sin comisión"
+        : "Credenciales, avisos y comisión",
       tone: mpTokenReady && mp.public_key.trim() ? "green" : mpTokenReady || mp.public_key.trim() ? "yellow" : "gray",
       badge: mpTokenReady && mp.public_key.trim() ? "Listo" : "No configurado",
     },
@@ -1575,109 +1603,19 @@ export default function SettingsPage() {
           ) : null}
 
           {section === "mp" ? (
-            <Stack gap="lg">
-              <Paper withBorder p="sm" radius="md">
-                <Group gap="sm" wrap="nowrap" align="flex-start">
-                  <BrandLogoMark src="/brands/mercadopago.svg" alt="Mercado Pago" size={42} />
-                  <Box>
-                    <Group gap={8} mb={2}>
-                      <Text size="sm" fw={600}>
-                        {mpTokenReady && mp.public_key.trim()
-                          ? "Listo para cobrar en el portal"
-                          : "Faltan credenciales"}
-                      </Text>
-                      <MutedBadge
-                        tone={mpTokenReady && mp.public_key.trim() ? "green" : "gray"}
-                        size="sm"
-                      >
-                        {mpTokenReady && mp.public_key.trim() ? "Listo" : "Incompleto"}
-                      </MutedBadge>
-                    </Group>
-                    <Text size="xs" c="dimmed">
-                      El cliente paga las facturas desde el portal. El access token no se vuelve a mostrar.
-                    </Text>
-                  </Box>
-                </Group>
-              </Paper>
-
-              <PasswordInput
-                label="Access token"
-                description={
-                  mpTokenReady
-                    ? "Ya hay un token cargado. Dejá vacío para conservarlo, o pegá uno nuevo para reemplazarlo."
-                    : "APP_USR-… de Credenciales de prueba en Mercado Pago."
-                }
-                value={mp.access_token}
-                onChange={(e) => {
-                  const value = e.currentTarget.value;
-                  setMp((s) => ({ ...s, access_token: value }));
-                }}
-                placeholder={mpTokenReady ? "••••••••  (cargado)" : "APP_USR-…"}
-              />
-              <Field
-                label="Public key"
-                description="Tiene que ser del mismo par que el access token (misma pestaña en MP Developers)."
-                value={mp.public_key}
-                onChange={(v) => setMp((s) => ({ ...s, public_key: v }))}
-                placeholder="APP_USR-…"
-              />
-              <Field
-                label="URL de webhook (opcional)"
-                description="Sin barra al final: con barra Mercado Pago recibe 404 y la prueba del panel falla."
-                value={mp.webhook_url}
-                onChange={(v) => setMp((s) => ({ ...s, webhook_url: v }))}
-                placeholder="https://tu-dominio/api/webhooks/mercadopago"
-              />
-              <PasswordInput
-                label="Firma secreta del webhook"
-                description={
-                  mpWebhookSecretReady
-                    ? "Ya hay un secret cargado. Dejá vacío para conservarlo."
-                    : "La misma clave secreta que configuraste en Webhooks de Mercado Pago. Sin esto el webhook rechaza las notificaciones."
-                }
-                value={mp.webhook_secret}
-                onChange={(e) => {
-                  const value = e.currentTarget.value;
-                  setMp((s) => ({ ...s, webhook_secret: value }));
-                }}
-                placeholder={mpWebhookSecretReady ? "••••••••  (cargado)" : "secret-largo"}
-              />
-              <Field
-                label="URL del portal (retorno del pago)"
-                description="A dónde vuelve el cliente al terminar de pagar. Debe ser pública, no localhost."
-                value={mp.portal_url}
-                onChange={(v) => setMp((s) => ({ ...s, portal_url: v }))}
-                placeholder="https://admin.connectsrl.ar"
-              />
-              <Text size="xs" c="dimmed">
-                Pegá el access token y la public key <b>del mismo bloque</b> de MP Developers: si se mezclan
-                una de prueba con una de producción, Mercado Pago rechaza el pago.
-                {mpSource === "panel"
-                  ? " En uso: las cargadas acá (tienen prioridad sobre el .env)."
-                  : mpSource === "env"
-                    ? " En uso: las del .env del server. Si cargás una acá, pasan a mandar estas."
-                    : ""}
-              </Text>
-              {mpCheckMsg ? (
-                <Alert
-                  color={
-                    mpCheckMsg.toLowerCase().includes("válid") || mpCheckMsg.toLowerCase().includes("valid")
-                      ? "green"
-                      : "red"
-                  }
-                  variant="light"
-                >
-                  {mpCheckMsg}
-                </Alert>
-              ) : null}
-              <Group justify="space-between">
-                <Group gap="sm">
-                  <Button variant="ghost" onClick={() => setSection(null)}>Cerrar</Button>
-                  <Button variant="default" onClick={() => void verifyMp()}>Verificar credenciales</Button>
-                </Group>
-                {saveButton("mp", "Guardar Mercado Pago")}
-              </Group>
-            </Stack>
+            <MercadoPagoSettings
+              form={mp}
+              onChange={(patch) => setMp((s) => ({ ...s, ...patch }))}
+              tokenReady={mpTokenReady}
+              webhookSecretReady={mpWebhookSecretReady}
+              source={mpSource}
+              check={mpCheck}
+              checking={mpChecking}
+              canEdit={canEditSettings}
+              onVerify={() => void verifyMp()}
+              onClose={() => setSection(null)}
+              saveButton={saveButton("mp", "Guardar Mercado Pago")}
+            />
           ) : null}
 
           {section === "smtp" ? (
