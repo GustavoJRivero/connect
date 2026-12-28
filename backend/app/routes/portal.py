@@ -334,7 +334,6 @@ def invoice_checkout(invoice_id: int):
         "init_point": checkout.init_point,
         "public_key": mp_public_key(),
         "amount": str(remaining),
-        "fee_percent": str(fee_percent),
         "fee_amount": str(fee),
         "total": str(remaining + fee),
     })
