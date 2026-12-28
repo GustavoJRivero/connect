@@ -127,7 +127,7 @@ export function PortalInvoices() {
                   <Text>{fmtMoney(checkout.amount)}</Text>
                 </Group>
                 <Group justify="space-between">
-                  <Text c="dimmed">Comisión Mercado Pago ({Number(checkout.fee_percent).toLocaleString("es-AR")}%)</Text>
+                  <Text c="dimmed">Comisión Mercado Pago</Text>
                   <Text>{fmtMoney(checkout.fee_amount)}</Text>
                 </Group>
                 <Divider />
