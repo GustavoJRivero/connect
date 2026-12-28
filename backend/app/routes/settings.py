@@ -97,9 +97,10 @@ def get_kv():
         out.setdefault("afip.cert_filename", _get("afip.cert_filename", "") or "")
         out.setdefault("afip.key_filename", _get("afip.key_filename", "") or "")
     if (not prefix) or prefix.startswith("mp"):
-        from ..portal.mp import mp_credentials
+        from ..portal.mp import mp_credentials, mp_fee_percent
 
         creds = mp_credentials()
+        out["mp.fee_percent"] = str(mp_fee_percent())
         webhook_secret, webhook_secret_src = _effective("mp.webhook_secret", "MP_WEBHOOK_SECRET")
         out.pop("mp.access_token", None)
         out.pop("mp.webhook_secret", None)
@@ -201,6 +202,17 @@ def put_kv():
                     "error": "invalid_recaptcha_key",
                     "message": "La clave de reCAPTCHA no tiene el formato correcto (40 caracteres, empieza con 6L). Copiala de nuevo desde Google.",
                 }), 400
+        if key == "mp.fee_percent":
+            from ..portal.mp import MP_FEE_MAX_PERCENT, parse_fee_percent
+
+            fee_percent = parse_fee_percent(raw)
+            if fee_percent is None:
+                db.session.rollback()
+                return jsonify({
+                    "error": "invalid_setting",
+                    "message": f"La comisión de Mercado Pago tiene que ser un porcentaje entre 0 y {MP_FEE_MAX_PERCENT}.",
+                }), 400
+            raw = str(fee_percent)
         if key == "smartolt.vlan" and raw.strip():
             try:
                 vlan = int(raw.strip())

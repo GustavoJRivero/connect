@@ -1,9 +1,13 @@
 import logging
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from flask import current_app
 
 logger = logging.getLogger(__name__)
+
+MP_FEE_LABEL = "Comisión Mercado Pago"
+MP_FEE_MAX_PERCENT = Decimal("50")
+_CENT = Decimal("0.01")
 
 
 def _db_value(setting_key: str) -> str:
@@ -81,12 +85,49 @@ def mp_public_key() -> str:
     return mp_credentials()["public_key"]
 
 
+def parse_fee_percent(raw) -> Decimal | None:
+    """Porcentaje de comisión con hasta 2 decimales, o None si no es válido. Vacío = 0."""
+    text = str(raw if raw is not None else "").strip().replace(",", ".")
+    if not text:
+        return Decimal("0.00")
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        return None
+    if not value.is_finite() or value < 0 or value > MP_FEE_MAX_PERCENT:
+        return None
+    return value.quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+def mp_fee_percent() -> Decimal:
+    """Comisión que se le suma al cliente al pagar por Mercado Pago (0 = no se cobra)."""
+    return parse_fee_percent(_db_value("mp.fee_percent")) or Decimal("0.00")
+
+
+def mp_fee_amount(amount: Decimal, percent: Decimal) -> Decimal:
+    return (amount * percent / Decimal("100")).quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+def split_mp_amount(charged: Decimal, percent: Decimal) -> tuple[Decimal, Decimal]:
+    """Separa lo cobrado por MP en (importe de la factura, comisión)."""
+    net = (charged / (Decimal("1") + percent / Decimal("100"))).quantize(_CENT, rounding=ROUND_HALF_UP)
+    return net, charged - net
+
+
 def preference_checkout_url(pref: dict) -> str | None:
     """Siempre init_point: MP unificó test y prod en la misma URL."""
     return pref.get("init_point") or pref.get("sandbox_init_point")
 
 
-def create_preference(*, invoice_id: int, title: str, amount: Decimal, email: str | None, client_id: int) -> dict:
+def create_preference(
+    *,
+    invoice_id: int,
+    title: str,
+    amount: Decimal,
+    email: str | None,
+    client_id: int,
+    fee_percent: Decimal = Decimal("0"),
+) -> dict:
     creds = mp_credentials()
     token = creds["access_token"]
     if not token:
@@ -120,6 +161,20 @@ def create_preference(*, invoice_id: int, title: str, amount: Decimal, email: st
         },
         "statement_descriptor": "CONNECT",
     }
+    fee = mp_fee_amount(amount, fee_percent)
+    if fee > 0:
+        preference["items"].append(
+            {
+                "id": f"{invoice_id}-fee",
+                "title": MP_FEE_LABEL,
+                "quantity": 1,
+                "currency_id": "ARS",
+                "unit_price": float(fee),
+            }
+        )
+        # El % viaja con el pago (en centésimas) para descontar al acreditar la
+        # misma comisión que se cobró, aunque después cambie la configuración.
+        preference["external_reference"] += f":fee:{int(fee_percent * 100)}"
     if email:
         preference["payer"] = {"email": email}
     if notify_url:

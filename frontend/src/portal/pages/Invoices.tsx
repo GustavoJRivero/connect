@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Group, Modal, Stack, Text, Title } from "@mantine/core";
+import { Alert, Divider, Group, Modal, Stack, Text, Title } from "@mantine/core";
 import { useSearchParams } from "react-router-dom";
 import { Button, InvoiceStatusBadge } from "../../ui";
 import { fmtMoney, formatApiError } from "../../format";
@@ -120,7 +120,25 @@ export function PortalInvoices() {
       <Modal opened={!!paying} onClose={() => { setPaying(null); setCheckout(null); }} title={paying ? `Pagar factura ${paying.id}` : "Pagar"} size="md" radius="lg">
         {paying ? (
           <Stack>
-            <Text>Importe: <b>{fmtMoney(Number(paying.total) - Number(paying.paid_total || 0))}</b></Text>
+            {Number(checkout?.fee_amount) > 0 ? (
+              <Stack gap={6}>
+                <Group justify="space-between">
+                  <Text c="dimmed">Factura</Text>
+                  <Text>{fmtMoney(checkout.amount)}</Text>
+                </Group>
+                <Group justify="space-between">
+                  <Text c="dimmed">Comisión Mercado Pago ({Number(checkout.fee_percent).toLocaleString("es-AR")}%)</Text>
+                  <Text>{fmtMoney(checkout.fee_amount)}</Text>
+                </Group>
+                <Divider />
+                <Group justify="space-between">
+                  <Text fw={600}>Total a pagar</Text>
+                  <Text fw={700} fz="lg">{fmtMoney(checkout.total)}</Text>
+                </Group>
+              </Stack>
+            ) : (
+              <Text>Importe: <b>{fmtMoney(Number(paying.total) - Number(paying.paid_total || 0))}</b></Text>
+            )}
             <Alert color="blue" variant="light" title="Modo prueba">
               Con credenciales de prueba no uses tarjeta real. Tarjeta: <b>5031 7557 3453 0604</b>, titular <b>APRO</b>, DNI <b>12345678</b>, CVV <b>123</b>.
               O iniciá sesión en MP con un <b>usuario de prueba</b> (Developers → Cuentas de prueba).

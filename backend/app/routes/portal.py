@@ -14,7 +14,14 @@ from ..models.client_portal import ClientNotification, ClientPortalAccount, MpCh
 from ..models.complaint import Complaint
 from ..models.connection import Connection
 from ..models.invoice import Invoice
-from ..portal.mp import create_preference, mp_configured, mp_public_key, preference_checkout_url
+from ..portal.mp import (
+    create_preference,
+    mp_configured,
+    mp_fee_amount,
+    mp_fee_percent,
+    mp_public_key,
+    preference_checkout_url,
+)
 from ..portal.mp_credit import credit_mp_payment
 from ..recaptcha import verify_recaptcha
 from ..routes.auth import MIN_PASSWORD_LENGTH
@@ -298,6 +305,8 @@ def invoice_checkout(invoice_id: int):
         return jsonify({"error": "already_paid", "message": "Esta factura ya está paga."}), 409
 
     title = (x.description or f"Factura {x.invoice_type} #{x.id}").strip()
+    fee_percent = mp_fee_percent()
+    fee = mp_fee_amount(remaining, fee_percent)
     try:
         pref = create_preference(
             invoice_id=int(x.id),
@@ -305,6 +314,7 @@ def invoice_checkout(invoice_id: int):
             amount=remaining,
             email=client.email,
             client_id=int(client.id),
+            fee_percent=fee_percent,
         )
     except Exception as e:
         return jsonify({"error": "mp_preference_failed", "message": str(e)}), 400
@@ -324,6 +334,9 @@ def invoice_checkout(invoice_id: int):
         "init_point": checkout.init_point,
         "public_key": mp_public_key(),
         "amount": str(remaining),
+        "fee_percent": str(fee_percent),
+        "fee_amount": str(fee),
+        "total": str(remaining + fee),
     })
 
 

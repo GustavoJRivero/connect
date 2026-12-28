@@ -15,7 +15,7 @@ from ..models.invoice import Invoice
 from ..models.payment import Payment
 from ..tasks.queue import JOB_BILLING_UPDATE_CLIENT_SERVICES, enqueue_job
 from ..timezone import today_local
-from .mp import get_payment
+from .mp import get_payment, split_mp_amount
 from .notify import notify_payment
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,17 @@ def _refs(pay: dict) -> tuple[int | None, int | None]:
     except (ValueError, IndexError):
         pass
     return invoice_id, client_id
+
+
+def _fee_percent(pay: dict) -> Decimal:
+    """% de comisión cobrado en este pago (`...:fee:625` = 6,25%). Sin dato = 0."""
+    parts = str(pay.get("external_reference") or "").split(":")
+    try:
+        if "fee" in parts:
+            return max(Decimal(int(parts[parts.index("fee") + 1])) / 100, Decimal("0"))
+    except (ValueError, IndexError):
+        pass
+    return Decimal("0")
 
 
 def credit_mp_payment(payment_id: str, expected_client_id: int | None = None) -> dict:
@@ -78,9 +89,14 @@ def credit_mp_payment(payment_id: str, expected_client_id: int | None = None) ->
             "amount": str(existing.amount),
         }
 
-    amount = Decimal(str(pay.get("transaction_amount") or 0))
-    if amount <= 0:
+    charged = Decimal(str(pay.get("transaction_amount") or 0))
+    if charged <= 0:
         return {"status": "unknown", "payment_id": pid}
+    # Al cliente se le acredita solo la factura: la comisión no es saldo a favor.
+    amount, fee = split_mp_amount(charged, _fee_percent(pay))
+    note = "Pago portal Mercado Pago"
+    if fee > 0:
+        note += f" (cobrado ${charged:.2f}, comisión ${fee:.2f})"
 
     invoice = Invoice.query.get(invoice_id) if invoice_id else None
     if invoice:
@@ -95,7 +111,7 @@ def credit_mp_payment(payment_id: str, expected_client_id: int | None = None) ->
         paid_at=today_local(),
         method="MERCADOPAGO",
         reference=f"mp:{pid}",
-        note="Pago portal Mercado Pago",
+        note=note,
     )
     db.session.add(p)
     db.session.flush()
