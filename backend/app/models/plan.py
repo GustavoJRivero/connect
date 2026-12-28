@@ -14,6 +14,7 @@ Cada plan tiene:
 - price: precio final que paga el cliente (IVA incluido)
 - iva_percent: alícuota (ej: 21.00) — el neto y el IVA se deducen de `price`
 - is_active: si el plan está disponible para nuevas contrataciones
+- show_on_website: si el plan se muestra en la landing pública (solo si está activo)
 """
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
@@ -58,6 +59,9 @@ class Plan(db.Model):
 
     # Estado
     is_active = db.Column(db.Boolean, nullable=False, default=True)
+
+    # Visible en la landing pública (además tiene que estar activo)
+    show_on_website = db.Column(db.Boolean, nullable=False, default=True, server_default=db.text("1"))
 
     @property
     def price_gross(self) -> Decimal:

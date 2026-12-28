@@ -45,6 +45,7 @@ def _plan_to_dict(p: Plan) -> dict:
         "price_with_iva": str(p.price_with_iva),
         "iva_amount": str(p.iva_amount),
         "is_active": p.is_active,
+        "show_on_website": p.show_on_website,
         "connections_count": _connections_count_for_plan(p),
     }
 
@@ -143,6 +144,7 @@ def create_plan():
         price=data.get("price", 0),
         iva_percent=data.get("iva_percent", 21),
         is_active=data.get("is_active", True),
+        show_on_website=bool(data.get("show_on_website", True)),
     )
     db.session.add(p)
     db.session.commit()
@@ -179,6 +181,8 @@ def update_plan(plan_id: int):
     p = Plan.query.get_or_404(plan_id)
 
     old_profile = p.profile
+    old_rate_limit = p.computed_rate_limit()
+    old_show_on_website = bool(p.show_on_website)
 
     if "name" in data:
         p.name = (data["name"] or "").strip() or p.name
@@ -203,10 +207,18 @@ def update_plan(plan_id: int):
         p.iva_percent = data["iva_percent"]
     if "is_active" in data:
         p.is_active = bool(data["is_active"])
+    if "show_on_website" in data:
+        p.show_on_website = bool(data["show_on_website"])
 
     db.session.commit()
 
-    queued = _enqueue_profile_update(p, old_profile=old_profile)
+    # Cambiar la visibilidad en la web no toca los routers si el profile queda igual.
+    website_changed = bool(p.show_on_website) != old_show_on_website
+    profile_changed = p.profile != old_profile or p.computed_rate_limit() != old_rate_limit
+    if website_changed and not profile_changed:
+        queued = 0
+    else:
+        queued = _enqueue_profile_update(p, old_profile=old_profile)
 
     slog(
         module="SYSTEM",

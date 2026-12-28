@@ -53,6 +53,9 @@ export const portalApi = {
       body: JSON.stringify({ identifier, password, recaptcha_token: recaptchaToken }),
     });
   },
+  publicPlans() {
+    return request("/api/portal/plans");
+  },
   me() {
     return request("/api/portal/me");
   },
