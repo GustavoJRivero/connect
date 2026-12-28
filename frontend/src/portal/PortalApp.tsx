@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { portalApi, setPortalToken } from "./api";
-import { PortalLogin } from "./PortalLogin";
+import { LandingPage } from "../landing/LandingPage";
 import { PortalShell } from "./PortalShell";
 
 export function PortalApp() {
@@ -35,7 +35,7 @@ export function PortalApp() {
   }, []);
 
   if (!authed) {
-    return <PortalLogin onLoggedIn={() => setAuthed(true)} />;
+    return <LandingPage onLoggedIn={() => setAuthed(true)} />;
   }
 
   return <PortalShell name={name} kind={kind} unread={unread} onLogout={() => setAuthed(false)} onRefresh={refreshMe} />;

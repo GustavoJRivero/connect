@@ -13,6 +13,7 @@ import {
   Modal,
   TextInput,
   NumberInput,
+  Checkbox,
   Switch,
   Text,
   ActionIcon,
@@ -38,6 +39,7 @@ interface Plan {
   price_with_iva: string;
   iva_amount: string;
   is_active: boolean;
+  show_on_website: boolean;
   connections_count: number;
 }
 
@@ -61,6 +63,7 @@ const EMPTY_FORM = {
   price: 0,
   iva_percent: 21,
   is_active: true,
+  show_on_website: true,
 };
 
 export default function PlansPage() {
@@ -113,6 +116,7 @@ export default function PlansPage() {
       price: Number(plan.price),
       iva_percent: Number(plan.iva_percent),
       is_active: plan.is_active,
+      show_on_website: plan.show_on_website,
     });
     setModalOpen(true);
   }
@@ -182,6 +186,7 @@ export default function PlansPage() {
                 <Table.Th>Velocidad</Table.Th>
                 <Table.Th ta="right">Precio</Table.Th>
                 <Table.Th>Estado</Table.Th>
+                <Table.Th>Website</Table.Th>
                 <Table.Th ta="center">Conex.</Table.Th>
                 <Table.Th>Acciones</Table.Th>
               </Table.Tr>
@@ -205,6 +210,11 @@ export default function PlansPage() {
                     <MutedBadge tone={plan.is_active ? "green" : "red"} size="sm">
                       {plan.is_active ? "Activo" : "Inactivo"}
                     </MutedBadge>
+                  </Table.Td>
+                  <Table.Td>
+                    <Text size="sm" c={plan.is_active && plan.show_on_website ? undefined : "dimmed"}>
+                      {plan.is_active && plan.show_on_website ? "Visible" : "Oculto"}
+                    </Text>
                   </Table.Td>
                   <Table.Td ta="center">
                     <Text size="sm">{plan.connections_count}</Text>
@@ -349,6 +359,13 @@ export default function PlansPage() {
               description="Desactivalo para dejar de usarlo sin borrarlo."
               checked={form.is_active}
               onChange={(e) => setForm({ ...form, is_active: e.currentTarget.checked })}
+            />
+            <Checkbox
+              mt="md"
+              label="Mostrar en website"
+              description="Si está marcado y el plan está activo, aparece en la página pública."
+              checked={form.show_on_website}
+              onChange={(e) => setForm({ ...form, show_on_website: e.currentTarget.checked })}
             />
           </Paper>
 

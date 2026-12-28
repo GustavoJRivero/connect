@@ -407,6 +407,28 @@ def create_complaint():
     return jsonify(_complaint_to_dict(x)), 201
 
 
+@bp.get("/plans")
+def public_plans():
+    """Planes activos marcados como "Mostrar en website" para la landing pública (sin auth)."""
+    from ..models.plan import Plan
+
+    items = (
+        Plan.query.filter_by(is_active=True, show_on_website=True)
+        .order_by(Plan.download_mbps.asc(), Plan.price.asc(), Plan.id.asc())
+        .all()
+    )
+    return jsonify([
+        {
+            "id": p.id,
+            "name": p.name,
+            "download_mbps": int(p.download_mbps or 0),
+            "upload_mbps": int(p.upload_mbps or 0),
+            "price": str(p.price_gross),
+        }
+        for p in items
+    ])
+
+
 @bp.get("/notifications")
 @jwt_required()
 def notifications():
