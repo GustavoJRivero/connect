@@ -71,7 +71,8 @@ function Reveal({ children, delay = 0, className = "" }: { children: React.React
 
 export function LandingPage(props: { onLoggedIn: () => void }) {
   const [navOpen, setNavOpen] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
+  // Los links directos a una sección del portal (como /invoices) abren el ingreso.
+  const [loginOpen, setLoginOpen] = useState(() => /^\/(invoices|connection|complaints|notices)\/?$/.test(window.location.pathname));
   const [heroSlide, setHeroSlide] = useState(0);
   const [faqOpenId, setFaqOpenId] = useState<string | null>(null);
   const [waVisible, setWaVisible] = useState(false);

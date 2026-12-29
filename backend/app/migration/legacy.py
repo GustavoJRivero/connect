@@ -23,6 +23,7 @@ MIGRATION_DIR = os.environ.get("MIGRATION_DIR", "/app/data/migration")
 MAX_DUMP_BYTES = int(os.environ.get("MIGRATION_MAX_BYTES", str(600 * 1024 * 1024)))
 
 WIPE_TABLES = [
+    "sms_messages",
     "client_credit_movements",
     "client_notifications",
     "client_portal_accounts",

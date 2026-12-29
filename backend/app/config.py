@@ -118,5 +118,7 @@ def get_config() -> dict:
         "SMARTOLT_API_KEY": os.getenv("SMARTOLT_API_KEY", "").strip(),
         # Staging: bloquear reinicios y cambios de WiFi en ONUs reales.
         "SMARTOLT_WRITES_DISABLED": os.getenv("SMARTOLT_WRITES_DISABLED", "").strip(),
+        # Local/staging: los SMS se registran como simulados y no salen a BroadNet.
+        "SMS_SENDING_DISABLED": os.getenv("SMS_SENDING_DISABLED", "").strip(),
     }
 

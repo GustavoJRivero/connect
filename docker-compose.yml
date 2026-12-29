@@ -63,6 +63,8 @@ services:
       SMARTOLT_BASE_URL: ${SMARTOLT_BASE_URL:-https://connect-ar.smartolt.com}
       SMARTOLT_API_KEY: ${SMARTOLT_API_KEY:-}
       SMARTOLT_WRITES_DISABLED: ${SMARTOLT_WRITES_DISABLED:-true}
+      # En local los recordatorios SMS se simulan.
+      SMS_SENDING_DISABLED: ${SMS_SENDING_DISABLED:-true}
       # Staging: descomentar para bloquear escrituras a Mikrotik de producción.
       # MIKROTIK_WRITES_DISABLED: "true"
       # MIKROTIK_PROD_HOSTS: "10.0.0.1"
