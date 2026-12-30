@@ -86,19 +86,28 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-and-push
     environment: ${{ github.ref_name }}
-    # Elegir el nombre, no el valor: si falta un secret de producción
-    # nunca se debe usar el secret histórico de staging.
-    env:
-      SSH_HOST: ${{ secrets[github.ref_name == 'staging' && 'SSH_HOST' || 'PRODUCTION_SSH_HOST'] }}
-      SSH_PORT: ${{ secrets[github.ref_name == 'staging' && 'SSH_PORT' || 'PRODUCTION_SSH_PORT'] }}
-      SSH_USER: ${{ secrets[github.ref_name == 'staging' && 'SSH_USER' || 'PRODUCTION_SSH_USER'] }}
-      SSH_PRIVATE_KEY: ${{ secrets[github.ref_name == 'staging' && 'SSH_PRIVATE_KEY' || 'PRODUCTION_SSH_PRIVATE_KEY'] }}
-      SSH_FINGERPRINT: ${{ secrets[github.ref_name == 'staging' && 'SSH_FINGERPRINT' || 'PRODUCTION_SSH_FINGERPRINT'] }}
-      DEPLOY_PATH: ${{ secrets[github.ref_name == 'staging' && 'DEPLOY_PATH' || 'PRODUCTION_DEPLOY_PATH'] }}
     steps:
-      - name: Validate deployment settings
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Deploy via SSH
+        shell: bash
+        env:
+          # Ninguna variable vacía de producción debe heredar el destino de staging.
+          SSH_HOST: ${{ github.ref_name == 'production' && vars.PRODUCTION_SSH_HOST || github.ref_name == 'staging' && secrets.SSH_HOST || '' }}
+          SSH_PORT: ${{ github.ref_name == 'production' && vars.PRODUCTION_SSH_PORT || github.ref_name == 'staging' && secrets.SSH_PORT || '' }}
+          SSH_USER: ${{ github.ref_name == 'production' && vars.PRODUCTION_SSH_USER || github.ref_name == 'staging' && secrets.SSH_USER || '' }}
+          DEPLOY_PATH: ${{ github.ref_name == 'production' && vars.PRODUCTION_DEPLOY_PATH || github.ref_name == 'staging' && secrets.DEPLOY_PATH || '' }}
+          SSH_PRIVATE_KEY: ${{ secrets[github.ref_name == 'staging' && 'SSH_PRIVATE_KEY' || 'PRODUCTION_SSH_PRIVATE_KEY'] }}
+          SSH_FINGERPRINT: ${{ secrets[github.ref_name == 'staging' && 'SSH_FINGERPRINT' || 'PRODUCTION_SSH_FINGERPRINT'] }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+          BACKEND_IMAGE: ${{ needs.build-and-push.outputs.backend_image_ref }}
+          FRONTEND_IMAGE: ${{ needs.build-and-push.outputs.frontend_image_ref }}
         run: |
-          required=(SSH_HOST SSH_PORT SSH_USER SSH_PRIVATE_KEY DEPLOY_PATH)
+          set -euo pipefail
+          required=(SSH_HOST SSH_PORT SSH_USER SSH_PRIVATE_KEY DEPLOY_PATH IMAGE_TAG BACKEND_IMAGE FRONTEND_IMAGE)
           if [[ "$GITHUB_REF_NAME" == production ]]; then
             required+=(SSH_FINGERPRINT)
           fi
@@ -108,40 +117,29 @@ jobs:
               exit 1
             fi
           done
-
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Copy server files via SCP
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ env.SSH_PRIVATE_KEY }}
-          fingerprint: ${{ env.SSH_FINGERPRINT }}
-          source: "docker-compose.prod.yml,Caddyfile,deploy.sh"
-          target: ${{ env.DEPLOY_PATH }}
-          overwrite: true
-
-      - name: Run deploy script over SSH
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
-          BACKEND_IMAGE: ${{ needs.build-and-push.outputs.backend_image_ref }}
-          FRONTEND_IMAGE: ${{ needs.build-and-push.outputs.frontend_image_ref }}
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ env.SSH_PRIVATE_KEY }}
-          fingerprint: ${{ env.SSH_FINGERPRINT }}
-          envs: DEPLOY_PATH,IMAGE_TAG,BACKEND_IMAGE,FRONTEND_IMAGE
-          script_stop: true
-          script: |
-            set -euo pipefail
-            cd "$DEPLOY_PATH"
-            chmod +x deploy.sh
-            ./deploy.sh
+          [[ "$IMAGE_TAG" == "$GITHUB_REF_NAME-${GITHUB_SHA:0:12}" ]]
+          [[ "$DEPLOY_PATH" =~ ^/[a-zA-Z0-9_./-]+$ && "$DEPLOY_PATH" != *..* ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$tmp/key"
+          unset SSH_PRIVATE_KEY
+          opts=(-i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
+                -o "Port=$SSH_PORT" -o "UserKnownHostsFile=$tmp/known_hosts")
+          if [[ -n "$SSH_FINGERPRINT" ]]; then
+            # Verificar la misma clave Ed25519 antes del SCP y del deploy.
+            ssh-keyscan -T 10 -p "$SSH_PORT" -t ed25519 "$SSH_HOST" > "$tmp/known_hosts"
+            actual=$(ssh-keygen -E sha256 -lf "$tmp/known_hosts" | awk '{print $2}')
+            if [[ "$actual" != "$SSH_FINGERPRINT" ]]; then
+              echo "::error::SSH host fingerprint mismatch"
+              exit 1
+            fi
+            opts+=(-o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes)
+          else
+            # Compatibilidad con staging mientras no se configure SSH_FINGERPRINT.
+            opts+=(-o StrictHostKeyChecking=accept-new)
+          fi
+          target="$SSH_USER@$SSH_HOST"
+          scp "${opts[@]}" docker-compose.prod.yml Caddyfile deploy.sh "$target:$DEPLOY_PATH/"
+          ssh "${opts[@]}" "$target" \
+            "cd '$DEPLOY_PATH' && chmod +x deploy.sh && IMAGE_TAG='$IMAGE_TAG' BACKEND_IMAGE='$BACKEND_IMAGE' FRONTEND_IMAGE='$FRONTEND_IMAGE' ./deploy.sh"

@@ -19,7 +19,7 @@ integrar los cambios de `staging` en `production`.
 - `deploy.sh` — actualiza los servicios y espera a que responda `/api/health`.
 - `ops/prepare-production.sh` — preparación inicial opcional de una VM nueva.
 
-## Secrets de GitHub
+## Configuración de los ambientes en GitHub
 
 En **Settings → Environments**, un administrador debe crear `staging` y
 `production`, limitar cada ambiente a la rama homónima (no tags) y dejar
@@ -27,15 +27,17 @@ desactivados los revisores obligatorios. Proteger las ramas contra pushes no
 autorizados. El usuario de deploy con acceso a Docker tiene privilegios equivalentes a root.
 
 - Staging mantiene `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `SSH_PRIVATE_KEY` y
-  `DEPLOY_PATH`. `SSH_FINGERPRINT` es opcional para compatibilidad. Los secrets
+  `DEPLOY_PATH`. `SSH_FINGERPRINT` (Ed25519) es opcional para compatibilidad. Los secrets
   actuales del repo siguen funcionando; migrarlos al ambiente `staging` y quitar
   los globales una vez verificado el cambio.
-- En el ambiente `production` (no en el repositorio), cargar `PRODUCTION_SSH_HOST`,
-  `PRODUCTION_SSH_PORT` (puerto externo), `PRODUCTION_SSH_USER` (`deploy`),
-  `PRODUCTION_SSH_PRIVATE_KEY` (clave OpenSSH exclusiva de este VPS),
-  `PRODUCTION_SSH_FINGERPRINT` (huella `SHA256:...` de la clave de host SSH
-  verificada desde la consola del VPS, no la del usuario) y `PRODUCTION_DEPLOY_PATH`
-  (`/opt/connect`). Si falta alguno, no se copia ni ejecuta nada en el VPS.
+- En el ambiente `production` (no en el repositorio), cargar en **Environment variables**
+  `PRODUCTION_SSH_HOST`, `PRODUCTION_SSH_PORT` (puerto externo),
+  `PRODUCTION_SSH_USER` (`deploy`) y `PRODUCTION_DEPLOY_PATH` (`/opt/connect`).
+- En **Environment secrets** de `production`, cargar `PRODUCTION_SSH_PRIVATE_KEY`
+  (clave OpenSSH exclusiva de este VPS) y `PRODUCTION_SSH_FINGERPRINT` (sólo el
+  campo `SHA256:...` que devuelve `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
+  en la consola del VPS). Si falta un dato o no coincide la huella, el workflow
+  se detiene antes de copiar archivos.
 
 ## Variables de GitHub (no secretos)
 
