@@ -7,43 +7,36 @@ export const CONTACT = {
   email: "administracion@connectsrl.ar",
 } as const;
 
-export const PLANS = [
-  { id: 1, oldSpeed: "25 MB", newSpeed: "50 MB", price: "$24.000" },
-  { id: 2, oldSpeed: "50 MB", newSpeed: "100 MB", price: "$28.000" },
-  { id: 3, oldSpeed: "100 MB", newSpeed: "300 MB", price: "$35.000" },
-  { id: 4, oldSpeed: null, newSpeed: "500 MB", price: "$45.000" },
-] as const;
-
 export const BENEFITS = [
   {
     id: "speed",
     icon: "/img/icon-lightning.png",
-    title: "VELOCIDAD\nREAL",
-    desc: "Sin letra chica. Lo que contratás, es lo que recibís.",
+    title: "Velocidad real",
+    desc: "Sin letra chica. Lo que contratás es lo que recibís.",
   },
   {
     id: "stable",
     icon: "/img/icon-signal.png",
-    title: "CONEXIÓN\nESTABLE",
-    desc: "Sin cortes. Sin interrupciones. Internet que acompaña tu rutina.",
+    title: "Conexión estable",
+    desc: "Sin cortes ni interrupciones. Internet que acompaña tu rutina.",
   },
   {
     id: "network",
     icon: "/img/icon-cable.png",
     title: "Red FTTH",
-    desc: "Red de fibra óptica directo a tu hogar.",
+    desc: "Fibra óptica directo a tu hogar, de punta a punta.",
   },
   {
     id: "support",
     icon: "/img/icon-headset.png",
-    title: "SOPORTE\nPERSONALIZADO",
-    desc: "Atención que resuelve tus necesidades.",
+    title: "Soporte local",
+    desc: "Atención cercana, rápida y resolutiva. Sin call center.",
   },
 ] as const;
 
-export const HERO_SLIDES = [
-  { id: "slide-1" },
-  { id: "slide-2" },
+export const WIFI_SPOTS = [
+  { id: "verde", name: "Espacio Verde", detail: "WiFi libre para conectarte al aire libre." },
+  { id: "plaza", name: "Plaza Central", detail: "WiFi libre en el corazón de Quitilipi." },
 ] as const;
 
 export const FAQ_ITEMS = [
@@ -78,3 +71,7 @@ export const FAQ_ITEMS = [
       "Sí. Si ya sos cliente podés hacer el upgrade al plan superior sin penalidades. Consultanos y te explicamos cómo.",
   },
 ] as const;
+
+export function waPlanLink(planName: string) {
+  return `${WA_LINK}?text=${encodeURIComponent(`Hola, quiero consultar el plan ${planName} de Connect.`)}`;
+}

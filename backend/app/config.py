@@ -118,5 +118,9 @@ def get_config() -> dict:
         "SMARTOLT_API_KEY": os.getenv("SMARTOLT_API_KEY", "").strip(),
         # Staging: bloquear reinicios y cambios de WiFi en ONUs reales.
         "SMARTOLT_WRITES_DISABLED": os.getenv("SMARTOLT_WRITES_DISABLED", "").strip(),
+        # Local/staging: los SMS se registran como simulados y no salen al celular.
+        "SMS_SENDING_DISABLED": os.getenv("SMS_SENDING_DISABLED", "").strip(),
+        # Servidor propio de SMS Gateway. Vacío obliga a cargarlo en Configuración.
+        "SMS_GATEWAY_URL": os.getenv("SMS_GATEWAY_URL", "").strip(),
     }
 
