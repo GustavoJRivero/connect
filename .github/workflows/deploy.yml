@@ -74,6 +74,7 @@ jobs:
           platforms: linux/amd64
           push: true
           build-args: |
+            REACT_APP_DEPLOY_ENV=${{ github.ref_name }}
             REACT_APP_API_BASE_URL=${{ vars[github.ref_name == 'staging' && 'REACT_APP_API_BASE_URL' || 'PRODUCTION_REACT_APP_API_BASE_URL'] }}
           tags: |
             ${{ steps.meta.outputs.frontend_image_ref }}:${{ github.ref_name }}

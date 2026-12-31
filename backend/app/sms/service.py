@@ -1,7 +1,8 @@
-"""Recordatorios de pago por SMS para clientes con facturas vencidas.
+"""Configuración, envío de SMS y recordatorios de pago.
 
 Settings (BD):
-  sms.enabled            — envío automático ("true" / "false")
+  sms.enabled            — recordatorios de pago automáticos ("true" / "false")
+  sms.portal_alerts      — alertas de seguridad por cambios en el portal
   sms.server_url         — URL del servidor propio; vacío usa SMS_GATEWAY_URL
   sms.username           — usuario que muestra la app SMS Gateway
   sms.token              — contraseña que muestra la app SMS Gateway
@@ -150,15 +151,27 @@ def _optional(key: str, default: str) -> str:
     return default if row is None or row.value is None else str(row.value).strip()
 
 
-def config() -> dict:
+BOOL_FIELDS = ("enabled", "weekdays_only", "portal_alerts")
+
+
+def portal_alerts_enabled() -> bool:
+    return _flag(get_setting("sms.portal_alerts", "false"))
+
+
+def phone_prefix() -> str:
     prefix = get_setting("sms.phone_prefix", "549")
+    return prefix if prefix in PHONE_PREFIXES else "549"
+
+
+def config() -> dict:
     cfg = {
         "enabled": _flag(get_setting("sms.enabled", "false")),
+        "portal_alerts": portal_alerts_enabled(),
         "server_url": server_url(),
         "username": username(),
         "password_set": bool(username() and token()),
         "weekdays_only": _flag(get_setting("sms.weekdays_only", "false")),
-        "phone_prefix": prefix if prefix in PHONE_PREFIXES else "549",
+        "phone_prefix": phone_prefix(),
         "template": get_setting("sms.template", DEFAULT_TEMPLATE),
         "portal_url": get_setting("sms.portal_url") or _default_portal_url(),
         "support_whatsapp": _optional("sms.support_whatsapp", DEFAULT_SUPPORT_WHATSAPP),
@@ -224,7 +237,7 @@ def apply_overrides(cfg: dict, data: dict) -> dict:
             if value < lo or value > hi:
                 raise SmsConfigError(f"{label} tiene que estar entre {lo} y {hi}.")
             out[field] = value
-    for field in ("enabled", "weekdays_only"):
+    for field in BOOL_FIELDS:
         if field in data:
             out[field] = data[field] is True or _flag(data[field])
     if "server_url" in data:
@@ -301,7 +314,7 @@ def save_config(data: dict) -> None:
     if cfg.get("username") and not token():
         db.session.rollback()
         raise SmsConfigError("Cargá la contraseña de SMS Gateway.")
-    if cfg["enabled"] and not sending_disabled() and not credentials_ready(cfg):
+    if (cfg["enabled"] or cfg["portal_alerts"]) and not sending_disabled() and not credentials_ready(cfg):
         db.session.rollback()
         raise SmsConfigError("Cargá la URL del servidor, el usuario y la contraseña antes de activar el envío.")
     uses_link = "{acceso}" in cfg["template"] or "{link}" in cfg["template"]
@@ -313,7 +326,7 @@ def save_config(data: dict) -> None:
                   "portal_url", "support_whatsapp", "support_email",
                   "access_portal", "access_no_portal"):
         set_setting(f"sms.{field}", str(cfg[field]))
-    for field in ("enabled", "weekdays_only"):
+    for field in BOOL_FIELDS:
         set_setting(f"sms.{field}", "true" if cfg[field] else "false")
     db.session.commit()
 
@@ -467,18 +480,40 @@ def _in_window(debt: Debt, cfg: dict, today: date) -> bool:
 
 
 def _recently_notified(cfg: dict, today: date) -> set[int]:
+    """Respetar la frecuencia de cobranza de días anteriores. Hoy se compara el texto."""
     since = today - timedelta(days=cfg["repeat_days"] - 1)
     rows = (
         db.session.query(SmsMessage.client_id)
         .filter(SmsMessage.kind == "REMINDER", SmsMessage.client_id.isnot(None))
-        .filter(
-            (SmsMessage.send_date == today)
-            | ((SmsMessage.send_date >= since) & SmsMessage.status.in_(_COUNTED))
-        )
+        .filter(SmsMessage.send_date >= since, SmsMessage.send_date < today, SmsMessage.status.in_(_COUNTED))
         .distinct()
         .all()
     )
     return {r[0] for r in rows}
+
+
+def _messages_today(today: date) -> set[tuple[int, str]]:
+    rows = (
+        db.session.query(SmsMessage.client_id, SmsMessage.dedup_body)
+        .filter(SmsMessage.send_date == today, SmsMessage.client_id.isnot(None), SmsMessage.dedup_body.isnot(None))
+    )
+    return {(cid, body) for cid, body in rows}
+
+
+def reserve_message(msg: SmsMessage) -> bool:
+    """Reservar antes de encolar o enviar. El índice también cubre solicitudes simultáneas."""
+    db.session.add(msg)
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        duplicate = SmsMessage.query.filter_by(
+            client_id=msg.client_id, send_date=msg.send_date, dedup_body=msg.body,
+        ).first()
+        if not duplicate:
+            raise
+        return False
+    return True
 
 
 def _body(debt: Debt, cfg: dict, today: date) -> str:
@@ -497,12 +532,17 @@ def _body(debt: Debt, cfg: dict, today: date) -> str:
 def preview(cfg: dict, today: date | None = None) -> dict:
     today = today or today_local()
     notified = _recently_notified(cfg, today)
+    sent_today = _messages_today(today)
     pending, invalid = [], []
     waiting = 0
     for debt in _debts(today):
         if not _in_window(debt, cfg, today):
             continue
         if debt.client.id in notified:
+            waiting += 1
+            continue
+        body = _body(debt, cfg, today)
+        if (debt.client.id, body) in sent_today:
             waiting += 1
             continue
         phone = normalize_phone(debt.client.phone, cfg["phone_prefix"])
@@ -515,7 +555,7 @@ def preview(cfg: dict, today: date | None = None) -> dict:
             "has_portal": debt.has_portal,
         }
         if phone:
-            pending.append({**item, "phone": phone, "body": _body(debt, cfg, today)})
+            pending.append({**item, "phone": phone, "body": body})
         else:
             invalid.append({**item, "phone": debt.client.phone or ""})
     example = example_message(cfg)
@@ -533,7 +573,7 @@ def preview(cfg: dict, today: date | None = None) -> dict:
     }
 
 
-def _deliver(msg: SmsMessage, cfg: dict) -> smsgate.SmsGateError | None:
+def deliver(msg: SmsMessage) -> smsgate.SmsGateError | None:
     if sending_disabled():
         msg.status = "SIMULATED"
         db.session.commit()
@@ -580,7 +620,7 @@ def send_test(raw_phone: str, overrides: dict | None = None, has_portal: bool = 
     )
     db.session.add(msg)
     db.session.commit()
-    _deliver(msg, cfg)
+    deliver(msg)
     return msg
 
 
@@ -601,8 +641,11 @@ def run_reminders(today: date | None = None) -> dict:
             return {**result, "skipped": "missing_link"}
 
         notified = _recently_notified(cfg, today)
+        sent_today = _messages_today(today)
         client_ids = [
-            d.client.id for d in _debts(today) if _in_window(d, cfg, today) and d.client.id not in notified
+            d.client.id for d in _debts(today)
+            if _in_window(d, cfg, today) and d.client.id not in notified
+            and (d.client.id, _body(d, cfg, today)) not in sent_today
         ]
         consecutive = 0
         for cid in client_ids:
@@ -630,15 +673,11 @@ def run_reminders(today: date | None = None) -> dict:
                 amount=debt.amount,
                 status="PENDING",
             )
-            db.session.add(msg)
-            try:
-                # Se registra antes de enviar para no duplicar si el proceso se corta.
-                db.session.commit()
-            except IntegrityError:
-                db.session.rollback()
+            if not reserve_message(msg):
                 continue
+            db.session.commit()
 
-            error = _deliver(msg, cfg)
+            error = deliver(msg)
             if error is None:
                 result["sent"] += 1
                 consecutive = 0

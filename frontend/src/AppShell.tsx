@@ -101,6 +101,10 @@ export default function AppShell(props: { onLogout: () => void }) {
     prod_host_overlap?: string[];
     servers_with_real_credentials?: number;
   } | null>(null);
+  const isStaging = process.env.REACT_APP_DEPLOY_ENV === "staging";
+  const warnAboutRouter = isStaging && (
+    (safety?.prod_host_overlap?.length ?? 0) > 0 || (safety?.servers_with_real_credentials ?? 0) > 0
+  );
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sc.sidebarCollapsed") === "1");
   const [mobileOpened, setMobileOpened] = useState(false);
   const loc = useLocation();
@@ -333,10 +337,10 @@ export default function AppShell(props: { onLogout: () => void }) {
         ) : null}
 
         {safety?.mikrotik_writes_disabled ? (
-          <Alert color="teal" variant="light" mb="md" title="Staging: Mikrotik en solo lectura">
+          <Alert color="teal" variant="light" mb="md" title={isStaging ? "Staging: Mikrotik en solo lectura" : "Mikrotik en solo lectura"}>
             Cortes, altas/bajas PPPoE y sync de perfiles están bloqueados hacia el router.
           </Alert>
-        ) : (safety?.prod_host_overlap?.length ?? 0) > 0 || (safety?.servers_with_real_credentials ?? 0) > 0 ? (
+        ) : warnAboutRouter ? (
           <Alert color="orange" variant="light" mb="md" title="Atención: Mikrotik de producción">
             {(safety?.prod_host_overlap?.length ?? 0) > 0
               ? `Hosts de prod detectados: ${safety!.prod_host_overlap!.join(", ")}. `

@@ -4,7 +4,7 @@ import {
   Stack, Switch, Table, Tabs, Text, Textarea, TextInput, ThemeIcon,
 } from "@mantine/core";
 import {
-  IconAlertTriangle, IconCalendarTime, IconCircleCheck, IconKey, IconMessage, IconPlugConnected, IconRefresh,
+  IconAlertTriangle, IconCalendarTime, IconCircleCheck, IconKey, IconMessage, IconPlugConnected, IconRefresh, IconShieldLock,
 } from "@tabler/icons-react";
 import { api } from "../api";
 import { fmtDateTime } from "../datetime";
@@ -16,6 +16,7 @@ import { FormSection } from "./FormSection";
 
 export type SmsConfig = {
   enabled: boolean;
+  portal_alerts: boolean;
   server_url: string;
   username: string;
   password_set: boolean;
@@ -42,7 +43,7 @@ export type SmsConfig = {
 
 type SmsForm = Pick<
   SmsConfig,
-  "enabled" | "run_hour" | "start_after_days" | "repeat_days" | "max_overdue_days" | "weekdays_only" | "phone_prefix" | "template"
+  "enabled" | "portal_alerts" | "run_hour" | "start_after_days" | "repeat_days" | "max_overdue_days" | "weekdays_only" | "phone_prefix" | "template"
   | "portal_url" | "support_whatsapp" | "support_email" | "access_portal" | "access_no_portal"
 > & { server_url: string; username: string; password: string };
 
@@ -150,6 +151,7 @@ function parts(text: string): number {
 function toForm(c: SmsConfig): SmsForm {
   return {
     enabled: c.enabled,
+    portal_alerts: c.portal_alerts,
     server_url: c.server_url || "",
     username: c.username || "",
     password: "",
@@ -323,7 +325,7 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
       setCfg(c);
       setForm(toForm(c));
       props.onSaved(c);
-      notifySuccess("Recordatorios SMS guardados.");
+      notifySuccess("Configuración de SMS guardada.");
     } catch (e) {
       setError(formatApiError(e));
     }
@@ -331,27 +333,34 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
 
   async function confirmSave() {
     if (!form || !cfg) return;
-    let message: React.ReactNode = "Se guarda la configuración de los recordatorios por SMS. ¿Seguís?";
+    let reminders: React.ReactNode = <Text size="sm">Los recordatorios de pago quedan desactivados.</Text>;
     if (form.enabled) {
       const p = await loadPreview();
       if (!p) return;
-      message = (
+      reminders = (
         <Stack gap="xs">
           <Text size="sm">
-            El envío automático queda activo todos los {form.weekdays_only ? "días hábiles" : "días"} a las {hourLabel(form.run_hour)}.
+            Los recordatorios quedan activos todos los {form.weekdays_only ? "días hábiles" : "días"} a las {hourLabel(form.run_hour)}.
           </Text>
           <Text size="sm">
             Hoy hay <b>{p.pending_count}</b> clientes para avisar ({p.sms_count} SMS). Cada uno recibe un aviso cada {form.repeat_days}{" "}
             {form.repeat_days === 1 ? "día" : "días"} mientras siga debiendo.
           </Text>
-          {cfg.sending_disabled ? <Text size="sm" c="dimmed">En este entorno los envíos se simulan.</Text> : null}
         </Stack>
       );
     }
-    setConfirm({ title: "¿Guardar recordatorios SMS?", message, confirmLabel: "Guardar", onConfirm: save });
+    const message = (
+      <Stack gap="xs">
+        <Text size="sm">Las alertas de seguridad del portal quedan <b>{form.portal_alerts ? "activadas" : "desactivadas"}</b>.</Text>
+        {reminders}
+        {cfg.sending_disabled && <Text size="sm" c="dimmed">En este entorno los envíos se simulan.</Text>}
+      </Stack>
+    );
+    setConfirm({ title: "¿Guardar configuración de SMS?", message, confirmLabel: "Guardar", onConfirm: save });
   }
 
-  const statusTitle = cfg.enabled ? `Envío automático a las ${hourLabel(cfg.run_hour)}` : "Envío automático apagado";
+  const statusTitle = cfg.enabled ? `Recordatorios a las ${hourLabel(cfg.run_hour)}` : "Recordatorios desactivados";
+  const active = cfg.enabled || cfg.portal_alerts;
 
   return (
     <Stack gap="md">
@@ -366,15 +375,15 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
       <Paper withBorder radius="md" p="md">
         <Group justify="space-between" align="center" gap="md">
           <Group gap="sm" wrap="nowrap" style={{ flex: "1 1 280px", minWidth: 0 }}>
-            <ThemeIcon size={42} radius="xl" variant="light" color={cfg.enabled ? "green" : cfg.ready ? "gray" : "yellow"}>
-              {cfg.ready || cfg.enabled ? <IconCircleCheck size={24} /> : <IconAlertTriangle size={22} />}
+            <ThemeIcon size={42} radius="xl" variant="light" color={active ? "green" : cfg.ready ? "gray" : "yellow"}>
+              {cfg.ready || active ? <IconCircleCheck size={24} /> : <IconAlertTriangle size={22} />}
             </ThemeIcon>
             <Box style={{ minWidth: 0 }}>
-              <Text size="sm" fw={600}>{statusTitle}</Text>
+              <Text size="sm" fw={600}>Alertas del portal {cfg.portal_alerts ? "activadas" : "desactivadas"} · {statusTitle}</Text>
               <Text size="xs" c="dimmed">
                 {cfg.last_run_date
-                  ? `Último envío (${fmtDay(cfg.last_run_date)}): ${cfg.last_run_summary ?? ""}`
-                  : cfg.ready ? "Todavía no hubo envíos." : "Cargá la URL del servidor, el usuario y la contraseña."}
+                  ? `Última cobranza (${fmtDay(cfg.last_run_date)}): ${cfg.last_run_summary ?? ""}`
+                  : cfg.ready ? "SMS Gateway configurado." : "Cargá la URL del servidor, el usuario y la contraseña."}
               </Text>
             </Box>
           </Group>
@@ -397,15 +406,29 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
       >
         <Tabs.List mb="md">
           <Tabs.Tab value="config">Configuración</Tabs.Tab>
-          <Tabs.Tab value="preview">Próximo envío</Tabs.Tab>
+          <Tabs.Tab value="preview">Próximos recordatorios</Tabs.Tab>
           <Tabs.Tab value="history">Historial</Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value="config">
           <Stack gap="md">
             <FormSection
+              icon={<IconShieldLock size={20} />}
+              title="Seguridad del portal"
+              description="Avisa al celular registrado cuando el cliente cambia la contraseña del portal o el WiFi, solicita un reinicio, crea un reclamo o se acredita un pago del portal."
+            >
+              <Switch
+                label="Enviar SMS por cambios en el portal"
+                description="Cada cliente puede recibir avisos distintos en el día, sin repetir el mismo mensaje. No se incluyen contraseñas. Funciona aunque los recordatorios estén apagados."
+                checked={form.portal_alerts}
+                onChange={(e) => patch({ portal_alerts: e.currentTarget.checked })}
+                disabled={!canEdit}
+              />
+            </FormSection>
+
+            <FormSection
               icon={<IconCalendarTime size={20} />}
-              title="Envío automático"
+              title="Recordatorios de pago"
               description="Cada cliente con facturas vencidas recibe un SMS con el total que debe."
             >
               <Switch
@@ -463,7 +486,7 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
 
             <FormSection
               icon={<IconMessage size={20} />}
-              title="Mensaje"
+              title="Mensaje de cobranza"
               description="Se envía sin tildes ni emojis para que entren 160 caracteres por SMS."
             >
               <Textarea
@@ -677,6 +700,7 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
                           <Text size="xs" c="dimmed">{m.phone}</Text>
                         </Table.Td>
                         <Table.Td>
+                          {m.kind === "PORTAL" && <MutedBadge tone="lilac" size="sm">Seguridad del portal</MutedBadge>}
                           <Text size="xs">{m.body}</Text>
                           {m.error ? <Text size="xs" c="red">{m.error}</Text> : null}
                         </Table.Td>
@@ -695,7 +719,7 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
         <Button variant="ghost" onClick={props.onClose}>Cerrar</Button>
         {canEdit ? (
           <Button variant="primary" onClick={() => void confirmSave()} loading={previewing} disabled={unknownVar !== undefined}>
-            Guardar recordatorios
+            Guardar configuración de SMS
           </Button>
         ) : null}
       </Group>

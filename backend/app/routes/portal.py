@@ -27,6 +27,7 @@ from ..recaptcha import verify_recaptcha
 from ..routes.auth import MIN_PASSWORD_LENGTH
 from ..routes.complaints import _complaint_to_dict
 from ..routes.invoices import _invoice_to_dict, _payment_status
+from ..sms.portal_alerts import PortalEvent, notify_portal_change
 from ..timezone import iso_utc
 
 bp = Blueprint("portal", __name__, url_prefix="/api/portal")
@@ -209,6 +210,7 @@ def change_password():
         return jsonify({"error": "invalid_password", "message": "La contraseña actual no es correcta."}), 400
     acc.set_password(new)
     db.session.commit()
+    notify_portal_change(client.id, PortalEvent.PASSWORD)
     return jsonify({"ok": True, "access_token": _portal_token(client, acc)})
 
 
@@ -427,6 +429,7 @@ def create_complaint():
         body="Recibimos tu reclamo. Te vamos a contactar.",
     )
     db.session.commit()
+    notify_portal_change(client.id, PortalEvent.COMPLAINT)
     return jsonify(_complaint_to_dict(x)), 201
 
 
