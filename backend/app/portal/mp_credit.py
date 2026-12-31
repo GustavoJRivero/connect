@@ -13,6 +13,7 @@ from ..extensions import db
 from ..models.client_portal import MpCheckout
 from ..models.invoice import Invoice
 from ..models.payment import Payment
+from ..sms.portal_alerts import PortalEvent, notify_portal_change
 from ..tasks.queue import JOB_BILLING_UPDATE_CLIENT_SERVICES, enqueue_job
 from ..timezone import today_local
 from .mp import get_payment, split_mp_amount
@@ -129,6 +130,7 @@ def credit_mp_payment(payment_id: str, expected_client_id: int | None = None) ->
 
     notify_payment(client_id=int(client_id), invoice_id=(int(invoice.id) if invoice else None), amount=amount)
     db.session.commit()
+    notify_portal_change(int(client_id), PortalEvent.PAYMENT)
     enqueue_job(job_type=JOB_BILLING_UPDATE_CLIENT_SERVICES, payload={"client_id": int(client_id)})
     logger.info("MP: pago %s acreditado al cliente #%s", pid, client_id)
     return {

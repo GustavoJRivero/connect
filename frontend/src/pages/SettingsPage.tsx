@@ -213,7 +213,7 @@ const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "taxes", label: "Impuestos", hint: "IIBB y alícuotas de IVA" },
   { id: "mp", label: "Mercado Pago", hint: "Cobro desde el portal del cliente" },
   { id: "smtp", label: "Correo", hint: "Envío de facturas por email" },
-  { id: "sms", label: "Recordatorios SMS", hint: "Avisos de pago a clientes con facturas vencidas" },
+  { id: "sms", label: "SMS", hint: "Seguridad del portal y recordatorios de pago" },
   { id: "maps", label: "Maps", hint: "API de cobertura y reservas NAP" },
   { id: "smartolt", label: "SmartOLT", hint: "Portal del cliente e instalador" },
   { id: "security", label: "Seguridad", hint: "Código de ingreso y reCAPTCHA" },
@@ -1128,13 +1128,13 @@ export default function SettingsPage() {
       badge: smtp.host?.trim() ? (smtp.use_tls === "false" ? "Sin TLS" : "TLS") : "No configurado",
     },
     sms: {
-      line: smsConfig?.enabled
-        ? `Cada ${smsConfig.repeat_days} ${smsConfig.repeat_days === 1 ? "día" : "días"} mientras haya deuda vencida`
-        : "Avisos por SMS con SMS Gateway",
-      tone: smsConfig?.enabled ? "green" : smsConfig?.ready ? "lilac" : "gray",
+      line: smsConfig?.portal_alerts
+        ? "Alertas del portal activadas"
+        : "Seguridad del portal y recordatorios de pago",
+      tone: smsConfig?.enabled || smsConfig?.portal_alerts ? "green" : smsConfig?.ready ? "lilac" : "gray",
       badge: smsConfig?.enabled
-        ? `${String(smsConfig.run_hour).padStart(2, "0")}:00`
-        : smsConfig?.ready ? "Apagado" : "No configurado",
+        ? `Cobranza ${String(smsConfig.run_hour).padStart(2, "0")}:00`
+        : smsConfig?.portal_alerts ? "Solo alertas" : smsConfig?.ready ? "Apagado" : "No configurado",
     },
     maps: {
       line: mapsApiKeyReady
