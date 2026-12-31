@@ -101,7 +101,7 @@ export function PortalInvoices() {
           <div key={x.id} className="portal-invoice">
             <Group justify="space-between" align="flex-start">
               <div>
-                <Text fw={700}>Factura {x.invoice_type} {x.id}</Text>
+                <Text fw={700}>Factura {x.id}</Text>
                 <Text size="sm" c="dimmed">
                   {fmtDate(x.issue_date) || "—"}
                   {x.due_date ? ` · vence ${fmtDate(x.due_date)}` : ""}
