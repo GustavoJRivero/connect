@@ -150,7 +150,7 @@ export function PortalHome() {
               <UnstyledButton key={x.id} className="portal-invoice" onClick={() => navigate("/invoices")} style={{ width: "100%" }}>
                 <Group justify="space-between">
                   <div>
-                    <Text fw={600}>Factura {x.invoice_type} {x.id}</Text>
+                    <Text fw={600}>Factura {x.id}</Text>
                     <Text size="sm" c="dimmed">{fmtDate(x.issue_date)} · {fmtMoney(x.total)}</Text>
                   </div>
                   <InvoiceStatusBadge status={x.payment_status || x.status} size="md" />
