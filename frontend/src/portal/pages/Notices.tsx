@@ -8,8 +8,8 @@ import { portalApi } from "../api";
 import type { PortalOutletContext } from "../PortalShell";
 
 export function PortalNotices() {
-  const { onRefresh } = useOutletContext<PortalOutletContext>();
-  const [items, setItems] = useState<any[]>([]);
+  const { onRefresh, preview } = useOutletContext<PortalOutletContext>();
+  const [items, setItems] = useState<any[]>(preview?.notifications ?? []);
   const [error, setError] = useState<string | null>(null);
 
   function reload() {
@@ -17,8 +17,8 @@ export function PortalNotices() {
   }
 
   useEffect(() => {
-    reload();
-  }, []);
+    if (!preview) reload();
+  }, [preview]);
 
   async function mark(id: number) {
     await portalApi.readNotification(id);
@@ -36,12 +36,12 @@ export function PortalNotices() {
     <Stack gap="lg">
       <Group justify="space-between">
         <Title order={2} fw={700}>Avisos</Title>
-        {items.some((x) => !x.read_at) ? <Button variant="default" onClick={markAll}>Marcar leídos</Button> : null}
+        {!preview && items.some((x) => !x.read_at) ? <Button variant="default" onClick={markAll}>Marcar leídos</Button> : null}
       </Group>
       {error ? <Alert color="red">{error}</Alert> : null}
       {!items.length ? <Text c="dimmed">No hay avisos todavía.</Text> : null}
       {items.map((n) => (
-        <UnstyledButton key={n.id} onClick={() => { if (!n.read_at) void mark(n.id); }} style={{ display: "block", width: "100%", textAlign: "left" }}>
+        <UnstyledButton key={n.id} disabled={!!preview} onClick={() => { if (!preview && !n.read_at) void mark(n.id); }} style={{ display: "block", width: "100%", textAlign: "left" }}>
           <Card>
             <Group justify="space-between" align="flex-start">
               <div>

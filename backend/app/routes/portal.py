@@ -27,6 +27,7 @@ from ..recaptcha import verify_recaptcha
 from ..routes.auth import MIN_PASSWORD_LENGTH
 from ..routes.complaints import _complaint_to_dict
 from ..routes.invoices import _invoice_to_dict, _payment_status
+from ..sms.portal_alerts import PortalEvent, notify_portal_change
 from ..timezone import iso_utc
 
 bp = Blueprint("portal", __name__, url_prefix="/api/portal")
@@ -170,6 +171,15 @@ def me():
         return err
     unread = ClientNotification.query.filter_by(client_id=client.id).filter(ClientNotification.read_at.is_(None)).count()
     return jsonify({
+        **_profile(client),
+        "unread_notifications": unread,
+        "mp_enabled": mp_configured(),
+        "mp_public_key": mp_public_key() if mp_configured() else None,
+    })
+
+
+def _profile(client: Client) -> dict:
+    return {
         "id": client.id,
         "full_name": client.full_name,
         "kind": client.kind,
@@ -178,10 +188,7 @@ def me():
         "phone": client.phone,
         "email": client.email,
         "address": client.address,
-        "unread_notifications": unread,
-        "mp_enabled": mp_configured(),
-        "mp_public_key": mp_public_key() if mp_configured() else None,
-    })
+    }
 
 
 @bp.put("/me/password")
@@ -203,6 +210,7 @@ def change_password():
         return jsonify({"error": "invalid_password", "message": "La contraseña actual no es correcta."}), 400
     acc.set_password(new)
     db.session.commit()
+    notify_portal_change(client.id, PortalEvent.PASSWORD)
     return jsonify({"ok": True, "access_token": _portal_token(client, acc)})
 
 
@@ -212,6 +220,14 @@ def summary():
     client, err = _require_client()
     if err:
         return err
+    return jsonify({
+        **_account_summary(client),
+        "mp_enabled": mp_configured(),
+        "recent_invoices": [_invoice_to_dict(x) for x in _visible_invoices(client.id, 5)],
+    })
+
+
+def _account_summary(client: Client) -> dict:
     invoices = (
         Invoice.query.filter_by(client_id=client.id)
         .filter(Invoice.is_deleted.is_(False))
@@ -229,26 +245,16 @@ def summary():
             unpaid += 1
         if st == "OVERDUE":
             overdue += 1
-    connections = Connection.query.filter_by(client_id=client.id).all()
+    connections = Connection.query.filter_by(client_id=client.id).order_by(Connection.id.asc()).all()
     unread = ClientNotification.query.filter_by(client_id=client.id).filter(ClientNotification.read_at.is_(None)).count()
-    recent = (
-        Invoice.query.filter_by(client_id=client.id)
-        .filter(Invoice.is_deleted.is_(False))
-        .filter(Invoice.status.in_(["ISSUED", "PAID"]))
-        .order_by(Invoice.id.desc())
-        .limit(5)
-        .all()
-    )
-    return jsonify({
+    return {
         "debt": str(debt),
         "unpaid_count": unpaid,
         "overdue_count": overdue,
         "connections_count": len(connections),
         "unread_notifications": unread,
-        "mp_enabled": mp_configured(),
-        "recent_invoices": [_invoice_to_dict(x) for x in recent],
         "connections": [_conn_to_portal(x) for x in connections],
-    })
+    }
 
 
 @bp.get("/invoices")
@@ -257,15 +263,18 @@ def invoices():
     client, err = _require_client()
     if err:
         return err
-    items = (
-        Invoice.query.filter_by(client_id=client.id)
+    return jsonify([_invoice_to_dict(x) for x in _visible_invoices(client.id, 200)])
+
+
+def _visible_invoices(client_id: int, limit: int):
+    return (
+        Invoice.query.filter_by(client_id=client_id)
         .filter(Invoice.is_deleted.is_(False))
         .filter(Invoice.status.in_(["ISSUED", "PAID"]))
         .order_by(Invoice.id.desc())
-        .limit(200)
+        .limit(limit)
         .all()
     )
-    return jsonify([_invoice_to_dict(x) for x in items])
 
 
 @bp.get("/invoices/<int:invoice_id>/pdf")
@@ -377,8 +386,12 @@ def list_complaints():
     client, err = _require_client()
     if err:
         return err
-    items = Complaint.query.filter_by(client_id=client.id).order_by(Complaint.id.desc()).limit(200).all()
-    return jsonify([_complaint_to_dict(x) for x in items])
+    return jsonify(_complaints(client.id))
+
+
+def _complaints(client_id: int) -> list[dict]:
+    items = Complaint.query.filter_by(client_id=client_id).order_by(Complaint.id.desc()).limit(200).all()
+    return [_complaint_to_dict(x) for x in items]
 
 
 @bp.post("/complaints")
@@ -416,6 +429,7 @@ def create_complaint():
         body="Recibimos tu reclamo. Te vamos a contactar.",
     )
     db.session.commit()
+    notify_portal_change(client.id, PortalEvent.COMPLAINT)
     return jsonify(_complaint_to_dict(x)), 201
 
 
@@ -447,13 +461,17 @@ def notifications():
     client, err = _require_client()
     if err:
         return err
+    return jsonify(_notifications(client.id))
+
+
+def _notifications(client_id: int) -> list[dict]:
     items = (
-        ClientNotification.query.filter_by(client_id=client.id)
+        ClientNotification.query.filter_by(client_id=client_id)
         .order_by(ClientNotification.id.desc())
         .limit(80)
         .all()
     )
-    return jsonify([
+    return [
         {
             "id": n.id,
             "kind": n.kind,
@@ -464,7 +482,31 @@ def notifications():
             "created_at": iso_utc(n.created_at),
         }
         for n in items
-    ])
+    ]
+
+
+def portal_preview(client: Client) -> dict:
+    """Solo los datos de las vistas del portal. No inicia una sesión del cliente."""
+    invoices = [
+        {
+            "id": inv.id,
+            "invoice_type": inv.invoice_type,
+            "issue_date": inv.issue_date.isoformat(),
+            "due_date": inv.due_date.isoformat() if inv.due_date else None,
+            "total": str(inv.total),
+            "paid_total": str(inv.paid_total),
+            "status": inv.status,
+            "payment_status": _payment_status(inv),
+        }
+        for inv in _visible_invoices(client.id, 200)
+    ]
+    return {
+        "profile": _profile(client),
+        "summary": {**_account_summary(client), "recent_invoices": invoices[:5]},
+        "invoices": invoices,
+        "complaints": _complaints(client.id),
+        "notifications": _notifications(client.id),
+    }
 
 
 @bp.post("/notifications/read-all")

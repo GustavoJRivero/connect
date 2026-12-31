@@ -11,6 +11,7 @@ from ..models.connection import Connection
 from ..smartolt import service
 from ..smartolt.client import SmartOltError, SmartOltNotConfigured
 from ..smartolt.config import smartolt_writes_disabled
+from ..sms.portal_alerts import PortalEvent, notify_portal_change
 from .portal import _require_client, bp
 
 # (acción, máximo, ventana)
@@ -198,6 +199,7 @@ def onu_wifi_update(connection_id: int):
             _log(client, LIMIT_WIFI, "Portal: cambio de WiFi fallido", conn, resp[1], {"band": band, "error": e.code})
         return resp
     _log(client, LIMIT_WIFI, f"Portal: cambio de WiFi {band} GHz", conn, 200, {"band": band, "ssid": ssid})
+    notify_portal_change(client.id, PortalEvent.WIFI_24 if band == "2.4" else PortalEvent.WIFI_5)
     return jsonify({"ok": True})
 
 
@@ -225,6 +227,7 @@ def onu_reboot(connection_id: int):
             _log(client, LIMIT_REBOOT, "Portal: reinicio de ONU fallido", conn, resp[1], {"error": e.code})
         return resp
     _log(client, LIMIT_REBOOT, "Portal: reinicio de ONU", conn, 200)
+    notify_portal_change(client.id, PortalEvent.REBOOT)
     return jsonify({"ok": True})
 
 

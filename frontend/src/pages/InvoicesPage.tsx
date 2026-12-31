@@ -663,7 +663,7 @@ export default function InvoicesPage() {
                       <Table.Td>#{x.id}</Table.Td>
                       <Table.Td>
                         <MutedBadge tone="gray" size="sm">
-                          {x.invoice_type}
+                          {String(x.status || "").toUpperCase() === "DRAFT" ? "X" : x.invoice_type}
                         </MutedBadge>
                       </Table.Td>
                       <Table.Td>

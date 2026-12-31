@@ -24,6 +24,7 @@ from .queue import (
     JOB_MT_DELETE_PPP_PROFILE,
     JOB_BILLING_UPDATE_CLIENT_SERVICES,
     JOB_INVOICE_CONVERT_X_TO_B,
+    JOB_PORTAL_SMS,
 )
 
 LONG_JOB_TYPES = {JOB_INVOICE_CONVERT_X_TO_B}
@@ -84,6 +85,11 @@ def _execute_job(app: Flask, j: Job) -> Dict[str, Any]:
         raise MikrotikWritesDisabledError()
 
     payload = json.loads(j.payload_json or "{}")
+
+    if j.job_type == JOB_PORTAL_SMS:
+        from ..sms.portal_alerts import deliver_portal_alert
+
+        return deliver_portal_alert(int(payload["message_id"]))
 
     # Jobs de billing: actualización de estado de servicios
     if j.job_type == JOB_BILLING_UPDATE_CLIENT_SERVICES:

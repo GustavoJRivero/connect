@@ -38,5 +38,10 @@ export function PortalApp() {
     return <LandingPage onLoggedIn={() => setAuthed(true)} />;
   }
 
-  return <PortalShell name={name} kind={kind} unread={unread} onLogout={() => setAuthed(false)} onRefresh={refreshMe} />;
+  function logout() {
+    setPortalToken(null);
+    setAuthed(false);
+  }
+
+  return <PortalShell name={name} kind={kind} unread={unread} onLogout={logout} onRefresh={refreshMe} />;
 }

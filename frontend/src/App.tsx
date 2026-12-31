@@ -4,6 +4,7 @@ import AppShell from "./AppShell";
 import Login from "./Login";
 import { api, setToken } from "./api";
 import { PortalApp } from "./portal/PortalApp";
+import { AdminPortalPreview } from "./portal/AdminPortalPreview";
 import { PortalHome } from "./portal/pages/Home";
 import { PortalInvoices } from "./portal/pages/Invoices";
 import { PortalConnection } from "./portal/pages/Connection";
@@ -70,6 +71,15 @@ function LegacyPortalRedirect() {
 }
 
 export default function App() {
+  const preview = window.location.pathname.match(/^\/4dmin\/clients\/([1-9]\d*)\/portal(?:\/|$)/);
+  if (preview) {
+    return (
+      <BrowserRouter basename={`${ADMIN_BASE}/clients/${preview[1]}/portal`}>
+        <PortalRoutes root={<AdminPortalPreview clientId={Number(preview[1])} />} />
+      </BrowserRouter>
+    );
+  }
+
   if (isAdminPath(window.location.pathname)) {
     return (
       <BrowserRouter basename={ADMIN_BASE}>
@@ -88,17 +98,23 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/portal/*" element={<LegacyPortalRedirect />} />
-        <Route path="/" element={<PortalApp />}>
-          <Route index element={<PortalHome />} />
-          <Route path="invoices" element={<PortalInvoices />} />
-          <Route path="connection" element={<PortalConnection />} />
-          <Route path="complaints" element={<PortalComplaints />} />
-          <Route path="notices" element={<PortalNotices />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
+      <PortalRoutes root={<PortalApp />} legacyRedirect />
     </BrowserRouter>
+  );
+}
+
+function PortalRoutes({ root, legacyRedirect }: { root: React.ReactElement; legacyRedirect?: boolean }) {
+  return (
+    <Routes>
+      {legacyRedirect && <Route path="/portal/*" element={<LegacyPortalRedirect />} />}
+      <Route path="/" element={root}>
+        <Route index element={<PortalHome />} />
+        <Route path="invoices" element={<PortalInvoices />} />
+        <Route path="connection" element={<PortalConnection />} />
+        <Route path="complaints" element={<PortalComplaints />} />
+        <Route path="notices" element={<PortalNotices />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
   );
 }

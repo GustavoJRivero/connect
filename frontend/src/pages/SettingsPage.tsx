@@ -6,6 +6,7 @@ import { formatApiError, formatArcaMessage } from "../format";
 import { notifySuccess } from "../notify";
 import { ConfirmDialog, ConfirmState } from "../components/ConfirmDialog";
 import { MercadoPagoSettings, type MpCheck, type MpForm } from "../components/MercadoPagoSettings";
+import { OnuSerialImport } from "../components/OnuSerialImport";
 import { SmsSettings, type SmsConfig } from "../components/SmsSettings";
 import { PonPortRulesEditor } from "../components/PonPortRulesEditor";
 import { ParamsTab } from "../components/AccountingParams";
@@ -212,11 +213,11 @@ const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "taxes", label: "Impuestos", hint: "IIBB y alícuotas de IVA" },
   { id: "mp", label: "Mercado Pago", hint: "Cobro desde el portal del cliente" },
   { id: "smtp", label: "Correo", hint: "Envío de facturas por email" },
-  { id: "sms", label: "Recordatorios SMS", hint: "Avisos de pago a clientes con facturas vencidas" },
+  { id: "sms", label: "SMS", hint: "Seguridad del portal y recordatorios de pago" },
   { id: "maps", label: "Maps", hint: "API de cobertura y reservas NAP" },
   { id: "smartolt", label: "SmartOLT", hint: "Portal del cliente e instalador" },
   { id: "security", label: "Seguridad", hint: "Código de ingreso y reCAPTCHA" },
-  { id: "migration", label: "Backup y migración", hint: "Drive diario e importación legacy" },
+  { id: "migration", label: "Backup y migración", hint: "Seriales de ONU por CSV, Drive y MikroWisp" },
 ];
 
 const SECTION_ICONS: Record<SectionId, React.ComponentType<{ size?: number | string; stroke?: number | string }>> = {
@@ -1127,13 +1128,13 @@ export default function SettingsPage() {
       badge: smtp.host?.trim() ? (smtp.use_tls === "false" ? "Sin TLS" : "TLS") : "No configurado",
     },
     sms: {
-      line: smsConfig?.enabled
-        ? `Cada ${smsConfig.repeat_days} ${smsConfig.repeat_days === 1 ? "día" : "días"} mientras haya deuda vencida`
-        : "Avisos por SMS con SMS Gateway",
-      tone: smsConfig?.enabled ? "green" : smsConfig?.ready ? "lilac" : "gray",
+      line: smsConfig?.portal_alerts
+        ? "Alertas del portal activadas"
+        : "Seguridad del portal y recordatorios de pago",
+      tone: smsConfig?.enabled || smsConfig?.portal_alerts ? "green" : smsConfig?.ready ? "lilac" : "gray",
       badge: smsConfig?.enabled
-        ? `${String(smsConfig.run_hour).padStart(2, "0")}:00`
-        : smsConfig?.ready ? "Apagado" : "No configurado",
+        ? `Cobranza ${String(smsConfig.run_hour).padStart(2, "0")}:00`
+        : smsConfig?.portal_alerts ? "Solo alertas" : smsConfig?.ready ? "Apagado" : "No configurado",
     },
     maps: {
       line: mapsApiKeyReady
@@ -1167,7 +1168,7 @@ export default function SettingsPage() {
           : "Drive conectado · backup manual")
         : (migrationStatus?.last_summary
           ? `Migración lista · ${migrationStatus.last_summary.clients} clientes`
-          : "Copia a Drive e importación legacy"),
+          : "Seriales de ONU por CSV, Drive y MikroWisp"),
       tone: backupConnected
         ? (backupLastRun?.status === "FAILED" ? "red" : backupEnabled ? "green" : "lilac")
         : migrationStatus?.last_summary
@@ -1336,7 +1337,7 @@ export default function SettingsPage() {
                     const n = billingStatus?.active_connections;
                     setConfirm({
                       title: "Generar facturas del período",
-                      message: `Se van a generar comprobantes para ${n != null ? `${n} conexiones activas` : "todas las conexiones activas"} (las ya facturadas se omiten). Fecha: ${issueDate || "hoy"}. Los recibos X quedan emitidos; las A/B quedan en borrador.`,
+                      message: `Se van a generar comprobantes para ${n != null ? `${n} conexiones activas` : "todas las conexiones activas"} (las ya facturadas se omiten). Fecha: ${issueDate || "hoy"}. Se crean como comprobante X hasta que se emita la factura fiscal.`,
                       confirmLabel: "Generar facturas",
                       onConfirm: async () => {
                         setError(null);
@@ -1983,6 +1984,7 @@ export default function SettingsPage() {
 
           {section === "migration" ? (
             <Stack gap="lg">
+              {canEditSettings && <OnuSerialImport />}
               <Text size="xs" fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: "0.06em" }}>
                 Backup a Google Drive
               </Text>

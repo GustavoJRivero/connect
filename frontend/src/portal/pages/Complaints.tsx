@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import type { PortalOutletContext } from "../PortalShell";
 import { Alert, Button, Group, Modal, Paper, SegmentedControl, Select, Stack, Text, Textarea, ThemeIcon, Title } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { IconFileInvoice, IconMessagePlus, IconTool } from "@tabler/icons-react";
@@ -48,7 +50,8 @@ function ComplaintItem(props: { item: any }) {
 
 export function PortalComplaints() {
   const isMobile = useMediaQuery("(max-width: 48em)");
-  const [items, setItems] = useState<any[]>([]);
+  const { preview } = useOutletContext<PortalOutletContext>();
+  const [items, setItems] = useState<any[]>(preview?.complaints ?? []);
   const [conns, setConns] = useState<any[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
@@ -71,8 +74,8 @@ export function PortalComplaints() {
   }
 
   useEffect(() => {
-    reload();
-  }, []);
+    if (!preview) reload();
+  }, [preview]);
 
   function openForm() {
     setFormError(null);
@@ -110,7 +113,7 @@ export function PortalComplaints() {
           <Title order={2} fw={700}>Ayuda</Title>
           <Text c="dimmed" size="sm">Tus reclamos y su estado.</Text>
         </div>
-        {items.length ? (
+        {!preview && items.length ? (
           <Button color="violet" leftSection={<IconMessagePlus size={18} />} onClick={openForm}>
             Nuevo reclamo
           </Button>
@@ -119,7 +122,8 @@ export function PortalComplaints() {
 
       {error ? <Alert color="red">{error}</Alert> : null}
 
-      {loaded && !items.length ? (
+      {preview && !items.length ? <Text c="dimmed">No hay reclamos para mostrar.</Text> : null}
+      {!preview && loaded && !items.length ? (
         <Paper withBorder radius="md" p="xl" ta="center">
           <Stack align="center" gap="xs">
             <ThemeIcon variant="light" color="violet" radius="xl" size={48}>
@@ -136,7 +140,7 @@ export function PortalComplaints() {
         </Stack>
       )}
 
-      <Modal opened={open} onClose={() => setOpen(false)} title="Nuevo reclamo" fullScreen={isMobile} centered radius="md">
+      <Modal opened={!preview && open} onClose={() => setOpen(false)} title="Nuevo reclamo" fullScreen={isMobile} centered radius="md">
         <Stack>
           {formError ? <Alert color="red">{formError}</Alert> : null}
           <div>

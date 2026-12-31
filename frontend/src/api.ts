@@ -219,6 +219,45 @@ function safeJson(text: string) {
   }
 }
 
+export type ClientPortalPreview = {
+  profile: {
+    id: number;
+    full_name: string;
+    kind: string;
+    dni: string | null;
+    cuit: string | null;
+    phone: string | null;
+    email: string | null;
+    address: string | null;
+  };
+  summary: {
+    debt: string;
+    unpaid_count: number;
+    overdue_count: number;
+    unread_notifications: number;
+    connections: Record<string, unknown>[];
+    recent_invoices: Record<string, unknown>[];
+  };
+  invoices: Record<string, unknown>[];
+  complaints: Record<string, unknown>[];
+  notifications: Record<string, unknown>[];
+};
+
+export type OnuSerialPreview = {
+  preview_id: string;
+  rows: {
+    line: number;
+    name: string;
+    username: string;
+    sn: string;
+    connection_id: number | null;
+    client: string | null;
+    current_sn: string | null;
+    status: "ready" | "same" | "review";
+    reason: string;
+  }[];
+};
+
 export const api = {
   // dashboard
   getDashboardSummary() {
@@ -370,6 +409,9 @@ export const api = {
   },
   getClientPortal(id: number) {
     return request(`/api/clients/${id}/portal`);
+  },
+  previewClientPortal(id: number): Promise<ClientPortalPreview> {
+    return request(`/api/clients/${id}/portal/preview`, { cache: "no-store" });
   },
   upsertClientPortal(id: number, payload: { enabled?: boolean; password?: string }) {
     return request(`/api/clients/${id}/portal`, { method: "PUT", body: JSON.stringify(payload) });
@@ -736,6 +778,17 @@ export const api = {
   },
   checkMp() {
     return request("/api/settings/mp-check");
+  },
+  previewOnuSerials(file: File): Promise<OnuSerialPreview> {
+    const fd = new FormData();
+    fd.append("file", file);
+    return requestForm("/api/settings/migration/onu-serials/preview", { method: "POST", body: fd });
+  },
+  applyOnuSerials(file: File, previewId: string): Promise<{ updated: number }> {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("preview_id", previewId);
+    return requestForm("/api/settings/migration/onu-serials/apply", { method: "POST", body: fd });
   },
   uploadMigrationBackup(file: File) {
     const fd = new FormData();

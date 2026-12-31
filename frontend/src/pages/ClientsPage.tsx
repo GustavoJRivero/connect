@@ -16,7 +16,7 @@ import { CoverageCheck, CoveragePreview } from "../components/CoverageCheck";
 import { CoverageMap } from "../components/CoverageMap";
 import { ConnectionsList } from "../components/ConnectionsList";
 import { DebtAmount, DebtFilter, DEBT_FILTER_OPTIONS } from "../components/DebtAmount";
-import { useCan } from "../auth";
+import { useCan, useMe } from "../auth";
 import { formatApiError, fmtMoney, connectionStatusLabel, complaintStatusLabel, paymentMethodLabel } from "../format";
 import { fmtDate } from "../datetime";
 import { notifySuccess, notifyError } from "../notify";
@@ -41,6 +41,8 @@ type ClientDetailData = {
   longitude?: number | null;
   nap_name?: string | null;
   is_active?: boolean;
+  status?: string;
+  portal?: { enabled: boolean; exists: boolean };
   [key: string]: unknown;
 };
 
@@ -99,6 +101,7 @@ export default function ClientsPage() {
     searchParams.get("view") === "connections" ? "connections" : "clients"
   );
   const [editingClientId, setEditingClientId] = useState<number | null>(null);
+  const [clientRevision, setClientRevision] = useState(0);
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [saving, setSaving] = useState(false);
   const [kind, setKind] = useState<"PERSON" | "COMPANY">("PERSON");
@@ -345,7 +348,11 @@ export default function ClientsPage() {
 
   return (
     <Stack gap="md">
-      <ClientEditModal open={editingClientId != null} clientId={editingClientId} onClose={() => setEditingClientId(null)} onSaved={async () => { setEditingClientId(null); await reloadList(); }} />
+      <ClientEditModal open={editingClientId != null} clientId={editingClientId} onClose={() => setEditingClientId(null)} onSaved={async () => {
+        setEditingClientId(null);
+        setClientRevision(n => n + 1);
+        await reloadList();
+      }} />
       <ConfirmDialog state={confirm} onClose={() => setConfirm(null)} />
 
       {mode === "detail" && clientId && success ? (
@@ -353,7 +360,7 @@ export default function ClientsPage() {
       ) : null}
 
       {mode === "detail" && clientId ? (
-        <ClientDetail clientId={clientId} onBack={() => { setSuccess(null); navigate("/clients"); }} onEdit={() => setEditingClientId(clientId)} servers={servers} planOptions={planOptions} />
+        <ClientDetail clientId={clientId} revision={clientRevision} onBack={() => { setSuccess(null); navigate("/clients"); }} onEdit={() => setEditingClientId(clientId)} servers={servers} planOptions={planOptions} />
       ) : null}
 
       {mode === "create" ? (
@@ -818,8 +825,9 @@ function DetailPagination(props: { count: number; page: number; onChange: (p: nu
   );
 }
 
-function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () => void; servers: { id: number; name: string; host: string; port: number }[]; planOptions: string[] }) {
+function ClientDetail(props: { clientId: number; revision: number; onBack: () => void; onEdit: () => void; servers: { id: number; name: string; host: string; port: number }[]; planOptions: string[] }) {
   const navigate = useNavigate();
+  const isAdmin = useMe()?.is_admin;
   const can = useCan();
   const canEdit = can("clients", "edit");
   const canEditInvoices = can("invoices", "edit");
@@ -942,7 +950,7 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
     setInvoicePage(1);
     setComplaintPage(1);
     reloadDetail();
-  }, [props.clientId]);
+  }, [props.clientId, props.revision]);
 
   async function doCutRestore(conn: { id: number; status?: string }) {
     setError(null);
@@ -1035,6 +1043,9 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
     last_disconnected_at?: string;
   }[];
   const doc = fmtDoc(client?.kind, client?.dni, client?.cuit);
+  const portalUnavailable = !client?.is_active || client.status === "RETIRED"
+    ? "El cliente no está activo."
+    : !client.portal?.enabled ? "Habilitá el portal en Editar → Estado y portal." : null;
   const sortedConnections = sortDetailRows(connections, connSort, {
     id: (c) => c.id,
     pppoe: (c) => c.pppoe_name,
@@ -1191,8 +1202,8 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
             </Stack>
           ) : client ? (
             <Stack gap="md">
-              <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
-                <Group gap="sm" wrap="nowrap" align="flex-start" style={{ minWidth: 0, flex: 1 }}>
+              <Group justify="space-between" align="flex-start" gap="sm">
+                <Group gap="sm" wrap="nowrap" align="flex-start" style={{ minWidth: 0, flex: "1 1 280px" }}>
                   <ActionIcon variant="subtle" color="gray" size="lg" onClick={props.onBack} aria-label="Volver" mt={2}>
                     <IconArrowLeft size={18} />
                   </ActionIcon>
@@ -1235,6 +1246,19 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                   </div>
                 </Group>
                 <Group gap="xs" wrap="nowrap">
+                  {isAdmin && (
+                    <Tooltip label={portalUnavailable ?? "Abrir en otra pestaña en modo de solo lectura"}>
+                      <span>
+                        <Button
+                          variant="default"
+                          disabled={!!portalUnavailable}
+                          onClick={() => window.open(`/4dmin/clients/${client.id}/portal/`, "_blank", "noopener,noreferrer")}
+                        >
+                          Ver portal
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  )}
                   {canEdit ? <Button variant="primaryLight" onClick={props.onEdit}>Editar</Button> : null}
                   <Menu position="bottom-end" withinPortal>
                     <Menu.Target>
@@ -1501,7 +1525,7 @@ function ClientDetail(props: { clientId: number; onBack: () => void; onEdit: () 
                     {pageSlice(sortedInvoices, invoicePage).map((x) => (
                       <Table.Tr key={Number(x.id)}>
                         <Table.Td>{String(x.id)}</Table.Td>
-                        <Table.Td><MutedBadge tone="gray" size="md">{String(x.invoice_type ?? "-")}</MutedBadge></Table.Td>
+                        <Table.Td><MutedBadge tone="gray" size="md">{String(x.status || "").toUpperCase() === "DRAFT" ? "X" : String(x.invoice_type ?? "-")}</MutedBadge></Table.Td>
                         <Table.Td style={{ maxWidth: 180 }}>
                           <Text size="sm" truncate>{String(x.description || "Servicio")}</Text>
                         </Table.Td>
