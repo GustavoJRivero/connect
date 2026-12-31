@@ -219,6 +219,21 @@ function safeJson(text: string) {
   }
 }
 
+export type OnuSerialPreview = {
+  preview_id: string;
+  rows: {
+    line: number;
+    name: string;
+    username: string;
+    sn: string;
+    connection_id: number | null;
+    client: string | null;
+    current_sn: string | null;
+    status: "ready" | "same" | "review";
+    reason: string;
+  }[];
+};
+
 export const api = {
   // dashboard
   getDashboardSummary() {
@@ -736,6 +751,17 @@ export const api = {
   },
   checkMp() {
     return request("/api/settings/mp-check");
+  },
+  previewOnuSerials(file: File): Promise<OnuSerialPreview> {
+    const fd = new FormData();
+    fd.append("file", file);
+    return requestForm("/api/settings/migration/onu-serials/preview", { method: "POST", body: fd });
+  },
+  applyOnuSerials(file: File, previewId: string): Promise<{ updated: number }> {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("preview_id", previewId);
+    return requestForm("/api/settings/migration/onu-serials/apply", { method: "POST", body: fd });
   },
   uploadMigrationBackup(file: File) {
     const fd = new FormData();

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from ..acl import current_staff_user, log_activity
 from ..extensions import db
 from ..models.setting import Setting
+from ..migration.onu_serials import MAX_BYTES as MAX_ONU_CSV_BYTES, PreviewChanged, import_serials
 from ..migration.legacy import (
     MigrationError,
     apply_client_emails,
@@ -447,6 +448,30 @@ def mp_check():
         })
     except requests.RequestException as e:
         return jsonify({"ok": False, "error": "mp_unreachable", "message": str(e)}), 502
+
+
+@bp.post("/migration/onu-serials/<action>")
+@jwt_required()
+def migration_onu_serials(action):
+    if action not in ("preview", "apply"):
+        return jsonify({"error": "not_found"}), 404
+    request.max_content_length = MAX_ONU_CSV_BYTES + 65536  # margen para multipart
+    upload = request.files.get("file")
+    if not upload or not (upload.filename or "").lower().endswith(".csv"):
+        return jsonify({"error": "invalid_csv", "message": "Seleccioná un archivo .csv."}), 400
+    preview_id = request.form.get("preview_id") if action == "apply" else None
+    if action == "apply" and not preview_id:
+        return jsonify({"error": "preview_required", "message": "Primero analizá el CSV."}), 400
+    try:
+        result = import_serials(upload.read(MAX_ONU_CSV_BYTES + 1), preview_id=preview_id)
+    except ValueError as error:
+        return jsonify({"error": "invalid_csv", "message": str(error)}), 400
+    except PreviewChanged:
+        return jsonify({
+            "error": "preview_changed",
+            "message": "El archivo o las conexiones cambiaron. No se guardó nada. Volvé a analizar el CSV.",
+        }), 409
+    return jsonify(result)
 
 
 @bp.get("/migration/status")
