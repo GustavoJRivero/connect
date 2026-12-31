@@ -16,9 +16,10 @@ import { FormSection } from "./FormSection";
 
 export type SmsConfig = {
   enabled: boolean;
-  token_set: boolean;
+  server_url: string;
+  username: string;
+  password_set: boolean;
   ready: boolean;
-  sender_id: string;
   run_hour: number;
   start_after_days: number;
   repeat_days: number;
@@ -41,9 +42,9 @@ export type SmsConfig = {
 
 type SmsForm = Pick<
   SmsConfig,
-  "enabled" | "sender_id" | "run_hour" | "start_after_days" | "repeat_days" | "max_overdue_days" | "weekdays_only" | "phone_prefix" | "template"
+  "enabled" | "run_hour" | "start_after_days" | "repeat_days" | "max_overdue_days" | "weekdays_only" | "phone_prefix" | "template"
   | "portal_url" | "support_whatsapp" | "support_email" | "access_portal" | "access_no_portal"
-> & { token: string };
+> & { server_url: string; username: string; password: string };
 
 type PreviewItem = {
   client_id: number; client_name: string; amount: string; invoices: number; due_date: string; phone: string; body?: string; has_portal: boolean;
@@ -149,8 +150,9 @@ function parts(text: string): number {
 function toForm(c: SmsConfig): SmsForm {
   return {
     enabled: c.enabled,
-    token: "",
-    sender_id: c.sender_id,
+    server_url: c.server_url || "",
+    username: c.username || "",
+    password: "",
     run_hour: c.run_hour,
     start_after_days: c.start_after_days,
     repeat_days: c.repeat_days,
@@ -172,6 +174,12 @@ function fmtDay(iso: string): string {
 }
 
 const hourLabel = (h: number) => `${String(h).padStart(2, "0")}:00`;
+
+/** En una fila, el control queda abajo aunque la ayuda ocupe más de una línea. */
+const ALIGNED_FIELD = {
+  style: { height: "100%", display: "flex", flexDirection: "column" as const },
+  styles: { wrapper: { marginTop: "auto" } },
+};
 
 export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSaved: (c: SmsConfig) => void }) {
   const { canEdit } = props;
@@ -204,8 +212,10 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
   const example = exampleMessage(form, testHasPortal);
   const exampleParts = parts(example);
   const unknownVar = Array.from(form.template.matchAll(/\{([^{}]*)\}/g)).map((m) => m[1]).find((v) => !cfg.template_vars.includes(v));
-  const hasToken = cfg.token_set || !!form.token.trim();
-  const credentialsChanged = !!form.token.trim() || form.sender_id.trim() !== cfg.sender_id;
+  const hasCredentials = !!(form.server_url.trim() && form.username.trim() && (cfg.password_set || form.password.trim()));
+  const credentialsChanged = !!form.password.trim()
+    || form.server_url.trim() !== (cfg.server_url || "")
+    || form.username.trim() !== (cfg.username || "");
 
   function insertVar(v: string) {
     if (!form) return;
@@ -224,7 +234,11 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
     setChecking(true);
     setCheck(null);
     try {
-      const r = await api.testSmsConnection(form?.token.trim() || undefined);
+      const r = await api.testSmsConnection({
+        ...(form?.server_url.trim() ? { server_url: form.server_url.trim() } : {}),
+        ...(form?.username.trim() ? { username: form.username.trim() } : {}),
+        ...(form?.password.trim() ? { password: form.password.trim() } : {}),
+      });
       setCheck({ ok: !!r.ok, message: r.message });
     } catch (e) {
       setCheck({ ok: false, message: formatApiError(e) });
@@ -251,7 +265,7 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
       setTestResult({
         ok,
         message: r.status === "SENT"
-          ? `BroadNet aceptó el SMS para ${r.phone}.`
+          ? `SMS Gateway recibió el mensaje para ${r.phone}. El celular lo envía cuando está conectado.`
           : r.status === "SIMULATED"
             ? `Prueba simulada para ${r.phone}: "${r.body}"`
             : r.error || "No se pudo enviar el SMS.",
@@ -303,9 +317,9 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
   async function save() {
     if (!form) return;
     setError(null);
-    const { token, ...rest } = form;
+    const { password, ...rest } = form;
     try {
-      const c: SmsConfig = await api.putSmsConfig({ ...rest, ...(token.trim() ? { token: token.trim() } : {}) });
+      const c: SmsConfig = await api.putSmsConfig({ ...rest, ...(password.trim() ? { password: password.trim() } : {}) });
       setCfg(c);
       setForm(toForm(c));
       props.onSaved(c);
@@ -360,12 +374,12 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
               <Text size="xs" c="dimmed">
                 {cfg.last_run_date
                   ? `Último envío (${fmtDay(cfg.last_run_date)}): ${cfg.last_run_summary ?? ""}`
-                  : cfg.ready ? "Todavía no hubo envíos." : "Cargá el token y el remitente de BroadNet."}
+                  : cfg.ready ? "Todavía no hubo envíos." : "Cargá la URL del servidor, el usuario y la contraseña."}
               </Text>
             </Box>
           </Group>
           {canEdit ? (
-            <Button variant="default" onClick={() => void verify()} loading={checking} disabled={!hasToken}>
+            <Button variant="default" onClick={() => void verify()} loading={checking} disabled={!hasCredentials}>
               <Group gap={6} wrap="nowrap"><IconPlugConnected size={16} />Verificar conexión</Group>
             </Button>
           ) : null}
@@ -409,6 +423,7 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
                   onChange={(v) => v != null && patch({ run_hour: Number(v) })}
                   allowDeselect={false}
                   disabled={!canEdit}
+                  {...ALIGNED_FIELD}
                 />
                 <NumberInput
                   label="Primer aviso"
@@ -417,6 +432,7 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
                   onChange={(v) => patch({ start_after_days: Number(v) || 1 })}
                   min={1} max={90} allowDecimal={false} allowNegative={false} clampBehavior="strict"
                   disabled={!canEdit}
+                  {...ALIGNED_FIELD}
                 />
                 <NumberInput
                   label="Repetir cada"
@@ -425,6 +441,7 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
                   onChange={(v) => patch({ repeat_days: Number(v) || 1 })}
                   min={1} max={90} allowDecimal={false} allowNegative={false} clampBehavior="strict"
                   disabled={!canEdit}
+                  {...ALIGNED_FIELD}
                 />
                 <NumberInput
                   label="Dejar de avisar después de"
@@ -433,6 +450,7 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
                   onChange={(v) => patch({ max_overdue_days: Number(v) || 0 })}
                   min={0} max={3650} allowDecimal={false} allowNegative={false} clampBehavior="strict"
                   disabled={!canEdit}
+                  {...ALIGNED_FIELD}
                 />
               </SimpleGrid>
               <Switch
@@ -563,31 +581,41 @@ export function SmsSettings(props: { canEdit: boolean; onClose: () => void; onSa
 
             <FormSection
               icon={<IconKey size={20} />}
-              title="Cuenta de BroadNet"
-              description="El token y el remitente salen de tu cuenta de BroadNet."
+              title="Servidor propio de SMS Gateway"
+              description="En la app, usá el modo servidor privado. Connect llama a esta URL; el celular tiene que poder alcanzar el mismo servidor por HTTPS."
             >
+              <TextInput
+                label="URL del servidor"
+                description="El dominio, o la dirección que termina en /api/3rdparty/v1. En Docker local queda http://sms-gateway:3000."
+                value={form.server_url}
+                onChange={(e) => patch({ server_url: e.currentTarget.value })}
+                placeholder="https://sms.tu-dominio"
+                maxLength={200}
+                disabled={!canEdit}
+              />
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <PasswordInput
-                  label="Token"
-                  description={cfg.token_set ? "Ya está cargado. Dejalo vacío para conservarlo." : "Token de acceso a la API."}
-                  value={form.token}
-                  onChange={(e) => patch({ token: e.currentTarget.value })}
-                  placeholder={cfg.token_set ? "•••••••• (cargado)" : ""}
-                  autoComplete="new-password"
+                <TextInput
+                  label="Usuario"
+                  description="El usuario que aparece en la app después de registrar el celular."
+                  value={form.username}
+                  onChange={(e) => patch({ username: e.currentTarget.value })}
+                  maxLength={64}
+                  autoComplete="off"
                   disabled={!canEdit}
                 />
-                <TextInput
-                  label="Remitente"
-                  description="Sender ID aprobado que ve el cliente."
-                  value={form.sender_id}
-                  onChange={(e) => patch({ sender_id: e.currentTarget.value })}
-                  maxLength={32}
+                <PasswordInput
+                  label="Contraseña"
+                  description={cfg.password_set ? "Ya está cargada. Dejala vacía para conservarla." : "La contraseña que muestra la app."}
+                  value={form.password}
+                  onChange={(e) => patch({ password: e.currentTarget.value })}
+                  placeholder={cfg.password_set ? "•••••••• (cargada)" : ""}
+                  autoComplete="new-password"
                   disabled={!canEdit}
                 />
               </SimpleGrid>
               <Select
                 label="Formato de los números"
-                description="Se usa el primer celular cargado en el cliente. Cambialo solo si BroadNet te lo indica."
+                description="Se usa el primer celular cargado en el cliente. Para Argentina dejá 549. El sistema agrega el +."
                 data={[
                   { value: "549", label: "549 + área + número (5493644123456)" },
                   { value: "54", label: "54 + área + número (543644123456)" },

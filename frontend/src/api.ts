@@ -790,8 +790,8 @@ export const api = {
     const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
     return request(`/api/sms/preview${qs ? `?${qs}` : ""}`);
   },
-  testSmsConnection(token?: string) {
-    return request("/api/sms/test", { method: "POST", body: JSON.stringify(token ? { token } : {}) });
+  testSmsConnection(payload: { server_url?: string; username?: string; password?: string } = {}) {
+    return request("/api/sms/test", { method: "POST", body: JSON.stringify(payload) });
   },
   sendSmsTest(phone: string, payload: Record<string, unknown>) {
     return request("/api/sms/send-test", { method: "POST", body: JSON.stringify({ ...payload, phone }) });

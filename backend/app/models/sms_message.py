@@ -4,7 +4,7 @@ from ..extensions import db
 
 
 class SmsMessage(db.Model):
-    """SMS enviado (o intentado) por BroadNet."""
+    """SMS enviado (o intentado) por SMS Gateway."""
 
     __tablename__ = "sms_messages"
     __table_args__ = (

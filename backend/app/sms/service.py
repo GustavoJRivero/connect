@@ -2,8 +2,9 @@
 
 Settings (BD):
   sms.enabled            — envío automático ("true" / "false")
-  sms.token              — token Bearer de BroadNet
-  sms.sender_id          — remitente aprobado en BroadNet
+  sms.server_url         — URL del servidor propio; vacío usa SMS_GATEWAY_URL
+  sms.username           — usuario que muestra la app SMS Gateway
+  sms.token              — contraseña que muestra la app SMS Gateway
   sms.run_hour           — hora local del envío diario
   sms.start_after_days   — días después del vencimiento para el primer aviso
   sms.repeat_days        — cada cuántos días se repite mientras siga la deuda
@@ -37,7 +38,7 @@ from ..models.invoice import Invoice
 from ..models.setting import Setting
 from ..models.sms_message import SmsMessage
 from ..timezone import iso_utc, today_local
-from . import broadnet
+from . import smsgate
 from .text import PHONE_PREFIXES, normalize_phone, sms_parts, to_gsm
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,25 @@ def token() -> str:
     return get_setting("sms.token")
 
 
+def username() -> str:
+    return get_setting("sms.username")
+
+
+def server_url() -> str:
+    saved = get_setting("sms.server_url")
+    raw = saved or str(current_app.config.get("SMS_GATEWAY_URL") or "").strip()
+    if not raw:
+        return ""
+    try:
+        return smsgate.normalize_server_url(raw)
+    except ValueError:
+        return ""
+
+
+def credentials_ready(cfg: dict | None = None) -> bool:
+    return bool(server_url() and username() and token())
+
+
 # campo: (default, mínimo, máximo, etiqueta)
 INT_FIELDS = {
     "run_hour": (10, 0, 23, "La hora de envío"),
@@ -134,8 +154,9 @@ def config() -> dict:
     prefix = get_setting("sms.phone_prefix", "549")
     cfg = {
         "enabled": _flag(get_setting("sms.enabled", "false")),
-        "token_set": bool(token()),
-        "sender_id": get_setting("sms.sender_id"),
+        "server_url": server_url(),
+        "username": username(),
+        "password_set": bool(username() and token()),
         "weekdays_only": _flag(get_setting("sms.weekdays_only", "false")),
         "phone_prefix": prefix if prefix in PHONE_PREFIXES else "549",
         "template": get_setting("sms.template", DEFAULT_TEMPLATE),
@@ -154,7 +175,7 @@ def public_config() -> dict:
     cfg = config()
     return {
         **cfg,
-        "ready": bool(cfg["token_set"] and cfg["sender_id"]),
+        "ready": credentials_ready(cfg),
         "sending_disabled": sending_disabled(),
         "default_template": DEFAULT_TEMPLATE,
         "template_vars": list(TEMPLATE_VARS),
@@ -206,11 +227,20 @@ def apply_overrides(cfg: dict, data: dict) -> dict:
     for field in ("enabled", "weekdays_only"):
         if field in data:
             out[field] = data[field] is True or _flag(data[field])
-    if "sender_id" in data:
-        sender = str(data["sender_id"] or "").strip()
-        if sender and not re.fullmatch(r"[A-Za-z0-9 ._\-+]{1,32}", sender):
-            raise SmsConfigError("El remitente tiene caracteres no válidos.")
-        out["sender_id"] = sender
+    if "server_url" in data:
+        raw_url = str(data["server_url"] or "").strip()
+        if raw_url:
+            try:
+                out["server_url"] = smsgate.normalize_server_url(raw_url)
+            except ValueError as e:
+                raise SmsConfigError(str(e)) from e
+        else:
+            out["server_url"] = ""
+    if "username" in data:
+        user = str(data["username"] or "").strip()
+        if user and (len(user) > 64 or re.search(r"\s", user)):
+            raise SmsConfigError("El usuario de SMS Gateway no es válido.")
+        out["username"] = user
     if "phone_prefix" in data:
         prefix = str(data["phone_prefix"] or "").strip()
         if prefix not in PHONE_PREFIXES:
@@ -254,21 +284,32 @@ def apply_overrides(cfg: dict, data: dict) -> dict:
 
 
 def save_config(data: dict) -> None:
+    previous_user = username()
     cfg = apply_overrides(config(), data)
-    new_token = str(data.get("token") or "").strip()
-    if new_token:
-        if len(new_token) > 2000 or re.search(r"\s", new_token):
-            raise SmsConfigError("El token de BroadNet no tiene un formato válido.")
-        set_setting("sms.token", new_token)
-    if cfg["enabled"] and not sending_disabled() and not (token() and cfg["sender_id"]):
+    new_password = str(data.get("password") or "").strip()
+    if new_password:
+        if len(new_password) > 200 or re.search(r"\s", new_password):
+            raise SmsConfigError("La contraseña de SMS Gateway no tiene un formato válido.")
+        set_setting("sms.token", new_password)
+    if "server_url" in data:
+        set_setting("sms.server_url", cfg["server_url"])
+    if "username" in data:
+        set_setting("sms.username", cfg["username"])
+    if cfg.get("username") and cfg["username"] != previous_user and not new_password:
         db.session.rollback()
-        raise SmsConfigError("Cargá el token y el remitente de BroadNet antes de activar el envío.")
+        raise SmsConfigError("Cargá la contraseña de SMS Gateway.")
+    if cfg.get("username") and not token():
+        db.session.rollback()
+        raise SmsConfigError("Cargá la contraseña de SMS Gateway.")
+    if cfg["enabled"] and not sending_disabled() and not credentials_ready(cfg):
+        db.session.rollback()
+        raise SmsConfigError("Cargá la URL del servidor, el usuario y la contraseña antes de activar el envío.")
     uses_link = "{acceso}" in cfg["template"] or "{link}" in cfg["template"]
     if cfg["enabled"] and not sending_disabled() and uses_link and not cfg["portal_url"]:
         db.session.rollback()
         raise SmsConfigError("Cargá el link del portal antes de activar el envío.")
 
-    for field in (*INT_FIELDS, "sender_id", "phone_prefix", "template",
+    for field in (*INT_FIELDS, "phone_prefix", "template",
                   "portal_url", "support_whatsapp", "support_email",
                   "access_portal", "access_no_portal"):
         set_setting(f"sms.{field}", str(cfg[field]))
@@ -492,18 +533,23 @@ def preview(cfg: dict, today: date | None = None) -> dict:
     }
 
 
-def _deliver(msg: SmsMessage, cfg: dict) -> broadnet.BroadnetError | None:
+def _deliver(msg: SmsMessage, cfg: dict) -> smsgate.SmsGateError | None:
     if sending_disabled():
         msg.status = "SIMULATED"
         db.session.commit()
         return None
     try:
-        msg.provider_id = broadnet.send_sms(
-            token(), cfg["sender_id"], msg.phone, msg.body, campaign="recordatorio-pago"
+        msg.provider_id = smsgate.send_sms(
+            server_url(),
+            username(),
+            token(),
+            msg.phone,
+            msg.body,
+            message_id=f"connect-sms-{msg.id}",
         )
         msg.status = "SENT"
         error = None
-    except broadnet.BroadnetError as e:
+    except smsgate.SmsGateError as e:
         msg.status = "UNKNOWN" if e.uncertain else "FAILED"
         msg.error = e.message[:500]
         error = e
@@ -519,8 +565,8 @@ MESSAGE_FIELDS = (
 
 def send_test(raw_phone: str, overrides: dict | None = None, has_portal: bool = True) -> SmsMessage:
     cfg = config()
-    if not sending_disabled() and not (token() and cfg["sender_id"]):
-        raise SmsConfigError("Guardá primero el token y el remitente de BroadNet.")
+    if not sending_disabled() and not credentials_ready(cfg):
+        raise SmsConfigError("Guardá primero la URL del servidor, el usuario y la contraseña.")
     phone = normalize_phone(raw_phone, cfg["phone_prefix"])
     if not phone:
         raise SmsConfigError("Ingresá un celular con código de área, por ejemplo 3644123456.")
@@ -548,7 +594,7 @@ def run_reminders(today: date | None = None) -> dict:
         result = {"sent": 0, "failed": 0, "invalid_phone": 0, "aborted": None}
         if not cfg["enabled"]:
             return {**result, "skipped": "disabled"}
-        if not sending_disabled() and not (token() and cfg["sender_id"]):
+        if not sending_disabled() and not credentials_ready(cfg):
             return {**result, "skipped": "missing_credentials"}
         uses_link = "{acceso}" in cfg["template"] or "{link}" in cfg["template"]
         if not sending_disabled() and uses_link and not cfg["portal_url"]:
@@ -609,7 +655,7 @@ def run_reminders(today: date | None = None) -> dict:
 
 def summarize(result: dict) -> str:
     if result.get("skipped") == "missing_credentials":
-        return "No se envió: faltan el token o el remitente."
+        return "No se envió: falta la URL del servidor, el usuario o la contraseña."
     if result.get("skipped") == "missing_link":
         return "No se envió: falta el link del portal."
     verb = "simulados" if sending_disabled() else "enviados"

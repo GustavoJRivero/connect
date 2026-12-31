@@ -1129,7 +1129,7 @@ export default function SettingsPage() {
     sms: {
       line: smsConfig?.enabled
         ? `Cada ${smsConfig.repeat_days} ${smsConfig.repeat_days === 1 ? "día" : "días"} mientras haya deuda vencida`
-        : "Avisos por SMS con BroadNet",
+        : "Avisos por SMS con SMS Gateway",
       tone: smsConfig?.enabled ? "green" : smsConfig?.ready ? "lilac" : "gray",
       badge: smsConfig?.enabled
         ? `${String(smsConfig.run_hour).padStart(2, "0")}:00`

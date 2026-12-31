@@ -6,7 +6,7 @@ from flask_jwt_extended import jwt_required
 
 from ..extensions import db
 from ..models.sms_message import SmsMessage
-from ..sms import broadnet, service
+from ..sms import service, smsgate
 
 bp = Blueprint("sms", __name__, url_prefix="/api/sms")
 
@@ -52,14 +52,24 @@ def preview():
 @jwt_required(optional=True)
 def test_connection():
     data = request.get_json(silent=True) or {}
-    token = str(data.get("token") or "").strip() or service.token()
-    if not token:
-        return jsonify({"ok": False, "message": "Cargá el token de BroadNet."}), 400
+    raw_url = str(data.get("server_url") or "").strip() or service.server_url()
+    username = str(data.get("username") or "").strip() or service.username()
+    password = str(data.get("password") or "").strip() or service.token()
+    if not raw_url or not username or not password:
+        return jsonify({"ok": False, "message": "Cargá la URL del servidor, el usuario y la contraseña."}), 400
     try:
-        broadnet.check_token(token)
-    except broadnet.BroadnetError as e:
+        server_url = smsgate.normalize_server_url(raw_url)
+    except ValueError as e:
+        return jsonify({"ok": False, "message": str(e)}), 400
+    try:
+        info = smsgate.check_credentials(server_url, username, password)
+    except smsgate.SmsGateError as e:
         return jsonify({"ok": False, "message": e.message}), 502
-    return jsonify({"ok": True, "message": "BroadNet aceptó el token."})
+    count = int(info.get("devices") or 0)
+    if count == 0:
+        return jsonify({"ok": False, "message": "Las credenciales son válidas, pero no hay un celular conectado."}), 502
+    label = "celular conectado" if count == 1 else "celulares conectados"
+    return jsonify({"ok": True, "message": f"SMS Gateway aceptó las credenciales. Hay {count} {label}."})
 
 
 @bp.post("/send-test")
