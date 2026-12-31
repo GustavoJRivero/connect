@@ -780,6 +780,26 @@ export const api = {
     return request(`/api/backup/runs?limit=${limit}`);
   },
 
+  getSmsConfig() {
+    return request("/api/sms/config");
+  },
+  putSmsConfig(payload: Record<string, unknown>) {
+    return request("/api/sms/config", { method: "PUT", body: JSON.stringify(payload) });
+  },
+  getSmsPreview(params: Record<string, string | number> = {}) {
+    const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+    return request(`/api/sms/preview${qs ? `?${qs}` : ""}`);
+  },
+  testSmsConnection(payload: { server_url?: string; username?: string; password?: string } = {}) {
+    return request("/api/sms/test", { method: "POST", body: JSON.stringify(payload) });
+  },
+  sendSmsTest(phone: string, payload: Record<string, unknown>) {
+    return request("/api/sms/send-test", { method: "POST", body: JSON.stringify({ ...payload, phone }) });
+  },
+  listSmsMessages(limit = 50) {
+    return request(`/api/sms/messages?limit=${limit}`);
+  },
+
   // billing
   generateBilling(payload: any) {
     return request("/api/billing/generate", { method: "POST", body: JSON.stringify(payload) });

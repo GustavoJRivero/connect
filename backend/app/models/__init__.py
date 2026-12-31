@@ -17,3 +17,4 @@ from .cashbox import CashCategory, CashClose, CashRecurringExpense, Expense, Man
 
 from .arca import ArcaVoucher  # noqa: F401
 from .backup import BackupRun, BackupSyncedFile  # noqa: F401
+from .sms_message import SmsMessage  # noqa: F401

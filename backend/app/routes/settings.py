@@ -33,6 +33,7 @@ _HIDDEN_KV = (
     "backup.google.client_secret",
     "backup.google.refresh_token",
     "backup.google.oauth_state",
+    "sms.token",
 )
 _MAX_CERT_BYTES = 80_000
 _RECAPTCHA_KEY_RE = re.compile(r"6L[A-Za-z0-9_-]{38}")
@@ -174,6 +175,12 @@ def put_kv():
         if not key:
             continue
         raw = "" if v is None else str(v)
+        if key.lower().startswith("sms."):
+            db.session.rollback()
+            return jsonify({
+                "error": "invalid_setting",
+                "message": "Los recordatorios SMS se configuran desde su propia sección.",
+            }), 400
         if key in ("issuer.cuit", "afip.cuit") and raw.strip():
             try:
                 raw = normalize_cuit(raw) or raw

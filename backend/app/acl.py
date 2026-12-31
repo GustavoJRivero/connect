@@ -71,6 +71,7 @@ BLUEPRINT_MODULE = {
     "logs": "logs",
     "settings": "settings",
     "backup": "settings",
+    "sms": "settings",
     "users": "users",
     "roles": "users",
 }
@@ -93,6 +94,7 @@ _ENTITY = {
     "logs": "configuración de logs",
     "settings": "configuración",
     "backup": "backup",
+    "sms": "recordatorios SMS",
     "users": "usuario",
     "roles": "rol",
 }
@@ -112,6 +114,7 @@ _SUB_ACTIONS = {
     "generate": "Generó",
     "update-services": "Actualizó servicios según",
     "test": "Probó la conexión de",
+    "send-test": "Envió un mensaje de prueba de",
     "recover-stuck": "Recuperó tareas trabadas de",
     "preview": "Previsualizó",
     "upload": "Subió archivo de",

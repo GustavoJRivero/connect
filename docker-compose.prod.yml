@@ -52,6 +52,8 @@ services:
       SMARTOLT_BASE_URL: ${SMARTOLT_BASE_URL:-https://connect-ar.smartolt.com}
       SMARTOLT_API_KEY: ${SMARTOLT_API_KEY:-}
       SMARTOLT_WRITES_DISABLED: ${SMARTOLT_WRITES_DISABLED:-}
+      SMS_SENDING_DISABLED: ${SMS_SENDING_DISABLED:-}
+      SMS_GATEWAY_URL: ${SMS_GATEWAY_URL:-http://sms-gateway:3000}
       MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}
       MP_PUBLIC_KEY: ${MP_PUBLIC_KEY:-}
       MP_WEBHOOK_URL: ${MP_WEBHOOK_URL:-}
@@ -62,6 +64,56 @@ services:
       - ./secrets:/app/secrets:ro
       # Comprobantes de gastos (imágenes comprimidas): persisten entre deploys.
       - uploads_data:/app/data/uploads
+    networks:
+      - internal
+
+  sms-db-init:
+    image: mysql:8.0
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+    command: ["mysql", "-h", "db", "-uroot", "-e", "CREATE DATABASE IF NOT EXISTS sms CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"]
+    networks:
+      - internal
+
+  sms-gateway:
+    image: ghcr.io/android-sms-gateway/server:v1.54.4
+    restart: unless-stopped
+    depends_on:
+      sms-db-init:
+        condition: service_completed_successfully
+    environment:
+      GATEWAY__MODE: private
+      GATEWAY__PRIVATE_TOKEN: ${SMS_GATEWAY_PRIVATE_TOKEN:?SMS_GATEWAY_PRIVATE_TOKEN is required}
+      HTTP__LISTEN: 0.0.0.0:3000
+      DATABASE__HOST: db
+      DATABASE__PORT: "3306"
+      DATABASE__USER: root
+      DATABASE__PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+      DATABASE__DATABASE: sms
+      DATABASE__TIMEZONE: UTC
+    networks:
+      - internal
+
+  sms-gateway-worker:
+    image: ghcr.io/android-sms-gateway/server:v1.54.4
+    restart: unless-stopped
+    command: ["/app/app", "worker"]
+    depends_on:
+      sms-db-init:
+        condition: service_completed_successfully
+    environment:
+      GATEWAY__MODE: private
+      GATEWAY__PRIVATE_TOKEN: ${SMS_GATEWAY_PRIVATE_TOKEN:?SMS_GATEWAY_PRIVATE_TOKEN is required}
+      DATABASE__HOST: db
+      DATABASE__PORT: "3306"
+      DATABASE__USER: root
+      DATABASE__PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+      DATABASE__DATABASE: sms
+      DATABASE__TIMEZONE: UTC
     networks:
       - internal
 
@@ -80,6 +132,7 @@ services:
     depends_on:
       - frontend
       - backend
+      - sms-gateway
     environment:
       # ":80" = sin TLS. Con un dominio real (admin.midominio.ar) Caddy emite el cert.
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
