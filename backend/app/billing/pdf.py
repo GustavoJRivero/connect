@@ -134,6 +134,13 @@ def _month_year_es(d) -> str:
     return f"{MESES_ES[d.month - 1].capitalize()} {d.year}"
 
 
+def display_invoice_type(invoice: Invoice) -> str:
+    """Mientras el comprobante no está emitido como factura fiscal, se muestra X."""
+    if (getattr(invoice, "status", None) or "").upper() == "DRAFT":
+        return "X"
+    return (invoice.invoice_type or "X").upper()
+
+
 def _build_afip_qr_url(invoice: Invoice, client: Client | None) -> str | None:
     """Arma la URL del QR de AFIP/ARCA para un comprobante autorizado, o None si no corresponde."""
     cbte_type = cbte_type_for(invoice.invoice_type)
@@ -440,11 +447,12 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
     issuer_address = _get_setting("issuer.address", "[Domicilio comercial, Localidad, Provincia]")
     issuer_cuit = invoice.issuer_cuit or _get_setting("issuer.cuit", "")
 
-    cbte_type = cbte_type_for(invoice.invoice_type)
-    tipo_letter = (invoice.invoice_type or "X").upper()
+    shown_type = display_invoice_type(invoice)
+    cbte_type = cbte_type_for(shown_type)
+    tipo_letter = shown_type
     cod_txt = f"COD. {cbte_type:02d}" if cbte_type else ""
-    tipo_word = "FACTURA" if invoice.invoice_type in ("A", "B", "C") else "COMPROBANTE"
-    is_type_a = (invoice.invoice_type or "").upper() == "A"
+    tipo_word = "FACTURA" if shown_type in ("A", "B", "C") else "COMPROBANTE"
+    is_type_a = shown_type == "A"
 
     cbte_num = ""
     if invoice.cbte_number:

@@ -1525,7 +1525,7 @@ function ClientDetail(props: { clientId: number; revision: number; onBack: () =>
                     {pageSlice(sortedInvoices, invoicePage).map((x) => (
                       <Table.Tr key={Number(x.id)}>
                         <Table.Td>{String(x.id)}</Table.Td>
-                        <Table.Td><MutedBadge tone="gray" size="md">{String(x.invoice_type ?? "-")}</MutedBadge></Table.Td>
+                        <Table.Td><MutedBadge tone="gray" size="md">{String(x.status || "").toUpperCase() === "DRAFT" ? "X" : String(x.invoice_type ?? "-")}</MutedBadge></Table.Td>
                         <Table.Td style={{ maxWidth: 180 }}>
                           <Text size="sm" truncate>{String(x.description || "Servicio")}</Text>
                         </Table.Td>
