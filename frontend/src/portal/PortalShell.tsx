@@ -10,11 +10,11 @@ import {
   IconWifi,
 } from "@tabler/icons-react";
 import { BrandLogo } from "../BrandLogo";
-import { setPortalToken } from "./api";
+import type { ClientPortalPreview } from "../api";
 import { PortalErrorBoundary } from "./ErrorBoundary";
 import "./portal.css";
 
-export type PortalOutletContext = { onRefresh: () => void };
+export type PortalOutletContext = { onRefresh: () => void; preview?: ClientPortalPreview };
 
 const NAV = [
   { to: "/", end: true, label: "Inicio", icon: IconHome },
@@ -38,6 +38,7 @@ export function PortalShell(props: {
   name: string;
   kind?: string;
   unread: number;
+  preview?: ClientPortalPreview;
   onRefresh: () => void;
 }) {
   const loc = useLocation();
@@ -64,14 +65,20 @@ export function PortalShell(props: {
                 </Badge>
               ) : null}
             </Box>
-            <UnstyledButton onClick={() => { setPortalToken(null); props.onLogout(); }}>
+            <UnstyledButton onClick={props.onLogout}>
               <Group gap={6}>
                 <IconLogout size={16} />
-                <Text size="sm">Salir</Text>
+                <Text size="sm">{props.preview ? "Volver a la ficha" : "Salir"}</Text>
               </Group>
             </UnstyledButton>
           </Group>
         </div>
+        {props.preview && (
+          <Box bg="var(--mantine-color-violet-light)" px="md" py="xs" ta="center">
+            <Text size="sm" fw={600} c="violet">Administrador · Solo lectura</Text>
+            <Text size="sm" truncate>{props.name} · #{props.preview.profile.id}</Text>
+          </Box>
+        )}
       </header>
 
       <main className="portal-wrap">
@@ -79,7 +86,7 @@ export function PortalShell(props: {
           <Text c="dimmed" mb={4} fw={500}>Hola, {first}</Text>
         ) : null}
         <PortalErrorBoundary>
-          <Outlet context={{ onRefresh: props.onRefresh } as PortalOutletContext} />
+          <Outlet context={{ onRefresh: props.onRefresh, preview: props.preview } satisfies PortalOutletContext} />
         </PortalErrorBoundary>
       </main>
 

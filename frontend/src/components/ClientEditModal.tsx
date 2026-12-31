@@ -71,6 +71,7 @@ export function ClientEditModal(props: {
   const [portalPassword, setPortalPassword] = useState("");
 
   useEffect(() => {
+    setPortalPassword("");
     if (!props.open) return;
     setError(null);
     setClient(null);
@@ -96,7 +97,6 @@ export function ClientEditModal(props: {
         const enabled = Boolean(portal?.enabled ?? x?.portal?.enabled);
         setPortalEnabled(enabled);
         setPortalHasAccount(Boolean(portal?.exists ?? portal?.enabled));
-        setPortalPassword("");
       })
       .catch((e: unknown) => {
         setError(formatApiError(e));
@@ -117,8 +117,8 @@ export function ClientEditModal(props: {
       setError("Para Factura A automática hace falta el CUIT del cliente (11 dígitos).");
       return;
     }
-    if (portalEnabled && !portalHasAccount && portalPassword.trim().length < 6) {
-      setError("Para activar el portal hace falta una contraseña de 6+ caracteres.");
+    if (portalEnabled && (!portalHasAccount || portalPassword.trim()) && portalPassword.trim().length < 6) {
+      setError("La contraseña del portal debe tener al menos 6 caracteres.");
       return;
     }
     setSaving(true);
@@ -135,7 +135,7 @@ export function ClientEditModal(props: {
         address: address.trim() || null,
         is_active: Boolean(isActive),
       });
-      if (portalEnabled || portalPassword) {
+      if (portalEnabled) {
         await api.upsertClientPortal(Number(props.clientId), {
           enabled: portalEnabled,
           password: portalPassword.trim() || undefined,
@@ -278,12 +278,17 @@ export function ClientEditModal(props: {
               title="Acceso al portal de clientes"
               description="Ve sus facturas y paga online. Entra con su DNI, CUIT o email."
               checked={portalEnabled}
-              onChange={setPortalEnabled}
+              onChange={(enabled) => {
+                setPortalEnabled(enabled);
+                if (!enabled) setPortalPassword("");
+              }}
             />
             <Collapse in={portalEnabled}>
               <PasswordInput
                 label={portalHasAccount ? "Nueva contraseña (opcional)" : "Contraseña del portal"}
-                description={portalHasAccount ? "Dejala vacía para mantener la actual." : "Mínimo 6 caracteres."}
+                description={portalHasAccount ? "La contraseña actual no se puede ver. Dejá el campo vacío para conservarla o ingresá una nueva de al menos 6 caracteres." : "Mínimo 6 caracteres."}
+                autoComplete="new-password"
+                visibilityToggleButtonProps={{ "aria-label": "Mostrar u ocultar la nueva contraseña" }}
                 value={portalPassword}
                 onChange={(e) => setPortalPassword(e.currentTarget.value)}
               />

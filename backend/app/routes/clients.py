@@ -2,6 +2,7 @@ from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
 from sqlalchemy import case, func, or_
 
+from ..acl import current_staff_user, log_activity
 from ..extensions import db
 from ..mikrotik.ros_client import MikrotikRosClient
 from ..models.client import Client
@@ -722,6 +723,32 @@ def update_client(client_id: int):
 def get_client_portal(client_id: int):
     Client.query.get_or_404(client_id)
     return jsonify(_portal_summary(client_id))
+
+
+@bp.get("/<int:client_id>/portal/preview")
+@jwt_required()
+def preview_client_portal(client_id: int):
+    from .portal import portal_preview
+
+    client = db.session.get(Client, client_id)
+    if not client or not client.is_active or client.status == "RETIRED":
+        return jsonify({"error": "client_unavailable", "message": "Cliente no disponible."}), 404
+    enabled = db.session.query(ClientPortalAccount.is_enabled).filter_by(client_id=client_id).scalar()
+    if not enabled:
+        return jsonify({"error": "portal_disabled", "message": "El portal está deshabilitado."}), 403
+
+    response = jsonify(portal_preview(client))
+    response.headers["Cache-Control"] = "private, no-store"
+    log_activity(
+        action="PORTAL_PREVIEW",
+        module="clients",
+        summary=f"Consultó el portal del cliente #{client_id} en modo de solo lectura",
+        user=current_staff_user(),
+        ref_id=client_id,
+        status_code=200,
+        include_request=False,
+    )
+    return response
 
 
 @bp.put("/<int:client_id>/portal")

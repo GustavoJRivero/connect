@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Alert, SimpleGrid, Stack, Text, Title, Group, UnstyledButton } from "@mantine/core";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
+import type { PortalOutletContext } from "../PortalShell";
 import { InvoiceStatusBadge, Button } from "../../ui";
 import { connectionStatusLabel, fmtMoney, formatApiError } from "../../format";
 import { fmtDate } from "../../datetime";
@@ -31,12 +32,14 @@ function HomeSkeleton() {
 
 export function PortalHome() {
   const navigate = useNavigate();
-  const [data, setData] = useState<any>(null);
+  const { preview } = useOutletContext<PortalOutletContext>();
+  const [data, setData] = useState<any>(preview?.summary ?? null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (preview) return;
     portalApi.summary().then(setData).catch((e) => setError(formatApiError(e)));
-  }, []);
+  }, [preview]);
 
   if (error) return <Alert color="red">{error}</Alert>;
   if (!data) return <HomeSkeleton />;
@@ -80,7 +83,7 @@ export function PortalHome() {
         <Group justify="space-between" align="flex-end" mt={4}>
           <Text fz={28} fw={700}>{fmtMoney(debt)}</Text>
           {debt > 0 ? (
-            <Button variant="primary" onClick={() => navigate("/invoices")}>Pagar</Button>
+            <Button variant="primary" onClick={() => navigate("/invoices")}>{preview ? "Ver facturas" : "Pagar"}</Button>
           ) : null}
         </Group>
         {data.unpaid_count > 0 ? (
@@ -98,7 +101,7 @@ export function PortalHome() {
           </div>
           <div>
             <Text fw={700}>Facturas</Text>
-            <Text size="sm" c="dimmed">PDF y pago online</Text>
+            <Text size="sm" c="dimmed">{preview ? "Importes y vencimientos" : "PDF y pago online"}</Text>
           </div>
         </UnstyledButton>
         <UnstyledButton className="portal-tile" onClick={() => navigate("/connection")}>
@@ -116,7 +119,7 @@ export function PortalHome() {
           </div>
           <div>
             <Text fw={700}>Ayuda</Text>
-            <Text size="sm" c="dimmed">Abrí un reclamo</Text>
+            <Text size="sm" c="dimmed">{preview ? "Ver reclamos" : "Abrí un reclamo"}</Text>
           </div>
         </UnstyledButton>
         <UnstyledButton className="portal-tile" onClick={() => navigate("/notices")}>
