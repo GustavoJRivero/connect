@@ -101,7 +101,7 @@ export function PortalInvoices() {
           <div key={x.id} className="portal-invoice">
             <Group justify="space-between" align="flex-start">
               <div>
-                <Text fw={700}>Factura {x.invoice_type} {x.id}</Text>
+                <Text fw={700}>Factura {x.id}</Text>
                 <Text size="sm" c="dimmed">
                   {fmtDate(x.issue_date) || "—"}
                   {x.due_date ? ` · vence ${fmtDate(x.due_date)}` : ""}
@@ -144,10 +144,12 @@ export function PortalInvoices() {
             ) : (
               <Text>Importe: <b>{fmtMoney(Number(paying.total) - Number(paying.paid_total || 0))}</b></Text>
             )}
-            <Alert color="blue" variant="light" title="Modo prueba">
-              Con credenciales de prueba no uses tarjeta real. Tarjeta: <b>5031 7557 3453 0604</b>, titular <b>APRO</b>, DNI <b>12345678</b>, CVV <b>123</b>.
-              O iniciá sesión en MP con un <b>usuario de prueba</b> (Developers → Cuentas de prueba).
-            </Alert>
+            {checkout?.test_mode ? (
+              <Alert color="blue" variant="light" title="Modo prueba">
+                Con credenciales de prueba no uses tarjeta real. Tarjeta: <b>5031 7557 3453 0604</b>, titular <b>APRO</b>, DNI <b>12345678</b>, CVV <b>123</b>.
+                O iniciá sesión en MP con un <b>usuario de prueba</b> (Developers → Cuentas de prueba).
+              </Alert>
+            ) : null}
             {checkout?.preference_id && checkout?.public_key ? (
               <MpWallet publicKey={checkout.public_key} preferenceId={checkout.preference_id} initPoint={checkout.init_point} />
             ) : (
