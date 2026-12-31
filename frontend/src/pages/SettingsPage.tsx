@@ -7,6 +7,7 @@ import { notifySuccess } from "../notify";
 import { ConfirmDialog, ConfirmState } from "../components/ConfirmDialog";
 import { MercadoPagoSettings, type MpCheck, type MpForm } from "../components/MercadoPagoSettings";
 import { OnuSerialImport } from "../components/OnuSerialImport";
+import { SmsSettings, type SmsConfig } from "../components/SmsSettings";
 import { PonPortRulesEditor } from "../components/PonPortRulesEditor";
 import { ParamsTab } from "../components/AccountingParams";
 import {
@@ -39,6 +40,7 @@ import {
   IconCertificate,
   IconReceiptTax,
   IconMail,
+  IconMessage,
   IconMapPin,
   IconRouter,
   IconPlugConnected,
@@ -107,6 +109,7 @@ type SectionId =
   | "fiscal"
   | "taxes"
   | "smtp"
+  | "sms"
   | "maps"
   | "smartolt"
   | "mp"
@@ -210,6 +213,7 @@ const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "taxes", label: "Impuestos", hint: "IIBB y alícuotas de IVA" },
   { id: "mp", label: "Mercado Pago", hint: "Cobro desde el portal del cliente" },
   { id: "smtp", label: "Correo", hint: "Envío de facturas por email" },
+  { id: "sms", label: "Recordatorios SMS", hint: "Avisos de pago a clientes con facturas vencidas" },
   { id: "maps", label: "Maps", hint: "API de cobertura y reservas NAP" },
   { id: "smartolt", label: "SmartOLT", hint: "Portal del cliente e instalador" },
   { id: "security", label: "Seguridad", hint: "Código de ingreso y reCAPTCHA" },
@@ -225,6 +229,7 @@ const SECTION_ICONS: Record<SectionId, React.ComponentType<{ size?: number | str
   taxes: IconReceiptTax,
   mp: IconCreditCard,
   smtp: IconMail,
+  sms: IconMessage,
   maps: IconMapPin,
   smartolt: IconRouter,
   security: IconShieldLock,
@@ -421,6 +426,7 @@ export default function SettingsPage() {
   const [migrationEmailsOverwrite, setMigrationEmailsOverwrite] = useState(false);
   const [migrationResult, setMigrationResult] = useState<MigrationSummary | null>(null);
   const migrationInputRef = useRef<HTMLInputElement>(null);
+  const [smsConfig, setSmsConfig] = useState<SmsConfig | null>(null);
   const [backupClientId, setBackupClientId] = useState("");
   const [backupClientSecret, setBackupClientSecret] = useState("");
   const [backupSecretSet, setBackupSecretSet] = useState(false);
@@ -600,6 +606,11 @@ export default function SettingsPage() {
         setBackupConnected(false);
         setBackupLastRun(null);
         setBackupRuns([]);
+      }
+      try {
+        setSmsConfig((await api.getSmsConfig()) as SmsConfig);
+      } catch {
+        setSmsConfig(null);
       }
     } catch (e: unknown) {
       setError(formatApiError(e));
@@ -1116,6 +1127,15 @@ export default function SettingsPage() {
       tone: smtp.host?.trim() ? "green" : "gray",
       badge: smtp.host?.trim() ? (smtp.use_tls === "false" ? "Sin TLS" : "TLS") : "No configurado",
     },
+    sms: {
+      line: smsConfig?.enabled
+        ? `Cada ${smsConfig.repeat_days} ${smsConfig.repeat_days === 1 ? "día" : "días"} mientras haya deuda vencida`
+        : "Avisos por SMS con SMS Gateway",
+      tone: smsConfig?.enabled ? "green" : smsConfig?.ready ? "lilac" : "gray",
+      badge: smsConfig?.enabled
+        ? `${String(smsConfig.run_hour).padStart(2, "0")}:00`
+        : smsConfig?.ready ? "Apagado" : "No configurado",
+    },
     maps: {
       line: mapsApiKeyReady
         ? (mapsApiKeySource === "env" ? "API key desde el entorno" : "API key cargada")
@@ -1231,7 +1251,7 @@ export default function SettingsPage() {
               </div>
             </Group>
           ) : null}
-          size={section === "fiscal" || section === "mp" || section === "migration" ? "xl" : "lg"}
+          size={section === "fiscal" || section === "mp" || section === "sms" || section === "migration" ? "xl" : "lg"}
           centered
           closeOnClickOutside
           closeOnEscape
@@ -1617,6 +1637,10 @@ export default function SettingsPage() {
               onClose={() => setSection(null)}
               saveButton={saveButton("mp", "Guardar Mercado Pago")}
             />
+          ) : null}
+
+          {section === "sms" ? (
+            <SmsSettings canEdit={canEditSettings} onClose={() => setSection(null)} onSaved={setSmsConfig} />
           ) : null}
 
           {section === "smtp" ? (

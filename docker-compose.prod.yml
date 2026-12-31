@@ -52,6 +52,9 @@ services:
       SMARTOLT_BASE_URL: ${SMARTOLT_BASE_URL:-https://connect-ar.smartolt.com}
       SMARTOLT_API_KEY: ${SMARTOLT_API_KEY:-}
       SMARTOLT_WRITES_DISABLED: ${SMARTOLT_WRITES_DISABLED:-}
+      SMS_SENDING_DISABLED: ${SMS_SENDING_DISABLED:-}
+      # Servidor privado de SMS Gateway, fuera de este compose. Ej: https://smsproxy.connectsrl.ar
+      SMS_GATEWAY_URL: ${SMS_GATEWAY_URL:-}
       MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}
       MP_PUBLIC_KEY: ${MP_PUBLIC_KEY:-}
       MP_WEBHOOK_URL: ${MP_WEBHOOK_URL:-}
