@@ -6,6 +6,7 @@ import { formatApiError, formatArcaMessage } from "../format";
 import { notifySuccess } from "../notify";
 import { ConfirmDialog, ConfirmState } from "../components/ConfirmDialog";
 import { MercadoPagoSettings, type MpCheck, type MpForm } from "../components/MercadoPagoSettings";
+import { OnuSerialImport } from "../components/OnuSerialImport";
 import { SmsSettings, type SmsConfig } from "../components/SmsSettings";
 import { PonPortRulesEditor } from "../components/PonPortRulesEditor";
 import { ParamsTab } from "../components/AccountingParams";
@@ -216,7 +217,7 @@ const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "maps", label: "Maps", hint: "API de cobertura y reservas NAP" },
   { id: "smartolt", label: "SmartOLT", hint: "Portal del cliente e instalador" },
   { id: "security", label: "Seguridad", hint: "Código de ingreso y reCAPTCHA" },
-  { id: "migration", label: "Backup y migración", hint: "Drive diario e importación legacy" },
+  { id: "migration", label: "Backup y migración", hint: "Seriales de ONU por CSV, Drive y MikroWisp" },
 ];
 
 const SECTION_ICONS: Record<SectionId, React.ComponentType<{ size?: number | string; stroke?: number | string }>> = {
@@ -1167,7 +1168,7 @@ export default function SettingsPage() {
           : "Drive conectado · backup manual")
         : (migrationStatus?.last_summary
           ? `Migración lista · ${migrationStatus.last_summary.clients} clientes`
-          : "Copia a Drive e importación legacy"),
+          : "Seriales de ONU por CSV, Drive y MikroWisp"),
       tone: backupConnected
         ? (backupLastRun?.status === "FAILED" ? "red" : backupEnabled ? "green" : "lilac")
         : migrationStatus?.last_summary
@@ -1983,6 +1984,7 @@ export default function SettingsPage() {
 
           {section === "migration" ? (
             <Stack gap="lg">
+              {canEditSettings && <OnuSerialImport />}
               <Text size="xs" fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: "0.06em" }}>
                 Backup a Google Drive
               </Text>
