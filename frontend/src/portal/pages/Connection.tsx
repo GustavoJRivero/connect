@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import type { PortalOutletContext } from "../PortalShell";
 import { Alert, Divider, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import { Card, MutedBadge, connectionStatusTone } from "../../ui";
 import { connectionStatusLabel, formatApiError } from "../../format";
@@ -6,18 +8,20 @@ import { portalApi } from "../api";
 import { RouterPanel } from "../RouterPanel";
 
 export function PortalConnection() {
-  const [items, setItems] = useState<any[]>([]);
-  const [me, setMe] = useState<any>(null);
+  const { preview } = useOutletContext<PortalOutletContext>();
+  const [items, setItems] = useState<any[]>(preview?.summary.connections ?? []);
+  const [me, setMe] = useState<any>(preview?.profile ?? null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (preview) return;
     Promise.all([portalApi.connections(), portalApi.me()])
       .then(([conns, profile]) => {
         setItems(conns);
         setMe(profile);
       })
       .catch((e) => setError(formatApiError(e)));
-  }, []);
+  }, [preview]);
 
   if (error) return <Alert color="red">{error}</Alert>;
 
@@ -71,8 +75,12 @@ export function PortalConnection() {
               <Text>{c.billing_day || "—"}</Text>
             </div>
           </SimpleGrid>
-          <Divider my="lg" />
-          <RouterPanel connectionId={c.id} />
+          {!preview && (
+            <>
+              <Divider my="lg" />
+              <RouterPanel connectionId={c.id} />
+            </>
+          )}
         </Card>
       ))}
     </Stack>

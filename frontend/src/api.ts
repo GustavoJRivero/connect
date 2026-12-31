@@ -219,6 +219,30 @@ function safeJson(text: string) {
   }
 }
 
+export type ClientPortalPreview = {
+  profile: {
+    id: number;
+    full_name: string;
+    kind: string;
+    dni: string | null;
+    cuit: string | null;
+    phone: string | null;
+    email: string | null;
+    address: string | null;
+  };
+  summary: {
+    debt: string;
+    unpaid_count: number;
+    overdue_count: number;
+    unread_notifications: number;
+    connections: Record<string, unknown>[];
+    recent_invoices: Record<string, unknown>[];
+  };
+  invoices: Record<string, unknown>[];
+  complaints: Record<string, unknown>[];
+  notifications: Record<string, unknown>[];
+};
+
 export type OnuSerialPreview = {
   preview_id: string;
   rows: {
@@ -385,6 +409,9 @@ export const api = {
   },
   getClientPortal(id: number) {
     return request(`/api/clients/${id}/portal`);
+  },
+  previewClientPortal(id: number): Promise<ClientPortalPreview> {
+    return request(`/api/clients/${id}/portal/preview`, { cache: "no-store" });
   },
   upsertClientPortal(id: number, payload: { enabled?: boolean; password?: string }) {
     return request(`/api/clients/${id}/portal`, { method: "PUT", body: JSON.stringify(payload) });

@@ -146,6 +146,7 @@ ENDPOINT_OVERRIDES: dict[str, Requirement] = {
     "settings.get_kv": _kv_requirement,
     "clients.list_clients": ["clients.view", "invoices.view", "payments.view", "installations.view", "billing.view"],
     "clients.get_client": ["clients.view", "invoices.view", "payments.view", "installations.view"],
+    "clients.preview_client_portal": ["__admin__"],
     "invoices.list_invoices": ["invoices.view", "clients.view"],
     "invoices.afip_status": ["invoices.view", "settings.view"],
     "billing.billing_status": ["billing.view", "settings.view"],

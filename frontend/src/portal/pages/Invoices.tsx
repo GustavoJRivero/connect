@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Divider, Group, Modal, Stack, Text, Title } from "@mantine/core";
-import { useSearchParams } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
+import type { PortalOutletContext } from "../PortalShell";
 import { Button, InvoiceStatusBadge } from "../../ui";
 import { fmtMoney, formatApiError } from "../../format";
 import { fmtDate } from "../../datetime";
@@ -8,7 +9,8 @@ import { portalApi } from "../api";
 import { MpWallet } from "../MpWallet";
 
 export function PortalInvoices() {
-  const [items, setItems] = useState<any[]>([]);
+  const { preview } = useOutletContext<PortalOutletContext>();
+  const [items, setItems] = useState<any[]>(preview?.invoices ?? []);
   const [error, setError] = useState<string | null>(null);
   const [paying, setPaying] = useState<any>(null);
   const [checkout, setCheckout] = useState<any>(null);
@@ -21,12 +23,13 @@ export function PortalInvoices() {
   }
 
   useEffect(() => {
-    reload();
-  }, []);
+    if (!preview) reload();
+  }, [preview]);
 
   // Retorno desde Mercado Pago: confirmamos el pago contra MP en el momento,
   // sin depender de que la notificación del webhook haya llegado.
   useEffect(() => {
+    if (preview) return;
     const paidFlag = params.get("paid");
     const rawId = params.get("payment_id") || params.get("collection_id") || "";
     const paymentId = rawId && rawId !== "null" ? rawId : "";
@@ -108,10 +111,12 @@ export function PortalInvoices() {
             </Group>
             <Group justify="space-between" mt="md" align="center">
               <Text fz={22} fw={700}>{fmtMoney(x.total)}</Text>
-              <Group gap={8}>
-                <Button variant="default" onClick={() => openPdf(Number(x.id))}>PDF</Button>
-                {payable ? <Button variant="primary" onClick={() => startPay(x)}>Pagar</Button> : null}
-              </Group>
+              {!preview && (
+                <Group gap={8}>
+                  <Button variant="default" onClick={() => openPdf(Number(x.id))}>PDF</Button>
+                  {payable ? <Button variant="primary" onClick={() => startPay(x)}>Pagar</Button> : null}
+                </Group>
+              )}
             </Group>
           </div>
         );
