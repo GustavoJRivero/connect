@@ -85,6 +85,36 @@ def mp_public_key() -> str:
     return mp_credentials()["public_key"]
 
 
+def mp_credentials_are_test() -> bool:
+    """True solo si las credenciales cargadas son de prueba.
+
+    Las claves nuevas de Mercado Pago empiezan con APP_USR- tanto en prueba
+    como en producción, así que el prefijo TEST- no alcanza. Si Mercado Pago
+    no responde, no se muestra el aviso de prueba.
+    """
+    creds = mp_credentials()
+    token = creds["access_token"]
+    public_key = creds["public_key"]
+    if token.startswith("TEST-") or public_key.startswith("TEST-"):
+        return True
+    if not public_key:
+        return False
+    import requests
+
+    try:
+        response = requests.get(
+            "https://api.mercadopago.com/plugins-credentials-wrapper/credentials",
+            params={"public_key": public_key},
+            timeout=10,
+        )
+        if response.status_code >= 400:
+            return False
+        value = (response.json() or {}).get("is_test")
+        return value is True
+    except (requests.RequestException, ValueError):
+        return False
+
+
 def parse_fee_percent(raw) -> Decimal | None:
     """Porcentaje de comisión con hasta 2 decimales, o None si no es válido. Vacío = 0."""
     text = str(raw if raw is not None else "").strip().replace(",", ".")
