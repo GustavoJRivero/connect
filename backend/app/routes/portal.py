@@ -17,6 +17,7 @@ from ..models.invoice import Invoice
 from ..portal.mp import (
     create_preference,
     mp_configured,
+    mp_credentials_are_test,
     mp_fee_amount,
     mp_fee_percent,
     mp_public_key,
@@ -342,6 +343,7 @@ def invoice_checkout(invoice_id: int):
         "preference_id": checkout.preference_id,
         "init_point": checkout.init_point,
         "public_key": mp_public_key(),
+        "test_mode": mp_credentials_are_test(),
         "amount": str(remaining),
         "fee_amount": str(fee),
         "total": str(remaining + fee),
