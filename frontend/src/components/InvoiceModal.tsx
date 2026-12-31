@@ -14,7 +14,6 @@ import { api } from "../api";
 import { Button, Field, MutedBadge } from "../ui";
 import { formatApiError } from "../format";
 
-type InvoiceType = "A" | "B" | "X";
 
 type ClientOption = {
   id: number;
@@ -50,14 +49,12 @@ export function InvoiceModal(props: {
   const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
 
   // Invoice fields
-  const [invoiceType, setInvoiceType] = useState<InvoiceType>("B");
   const [total, setTotal] = useState<number | string>("");
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");
 
   // Stable references from props
   const propsClientId = props.client?.id ?? null;
-  const propsClientKind = props.client?.kind ?? null;
   const propsConnections = props.connections;
 
   // Load client list for the selector
@@ -101,13 +98,9 @@ export function InvoiceModal(props: {
 
     if (propsClientId) {
       setSelectedClientId(String(propsClientId));
-      const suggestedType: InvoiceType =
-        String(propsClientKind ?? "").toUpperCase() === "COMPANY" ? "A" : "B";
-      setInvoiceType(suggestedType);
       setConnections(propsConnections ?? []);
     } else {
       setSelectedClientId(null);
-      setInvoiceType("B");
       setConnections([]);
       loadClients();
     }
@@ -120,12 +113,6 @@ export function InvoiceModal(props: {
     const cid = Number(selectedClientId);
     if (!cid) return;
 
-    const cl = clients.find((c) => c.id === cid);
-    if (cl) {
-      const suggestedType: InvoiceType =
-        String(cl.kind ?? "").toUpperCase() === "COMPANY" ? "A" : "B";
-      setInvoiceType(suggestedType);
-    }
     loadConnections(cid);
     setSelectedConnectionId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -174,7 +161,7 @@ export function InvoiceModal(props: {
     try {
       const payload: Record<string, unknown> = {
         client_id: cid,
-        invoice_type: invoiceType,
+        invoice_type: "X",
         total: String(totalNum),
       };
       if (selectedConnectionId) {
@@ -239,13 +226,9 @@ export function InvoiceModal(props: {
           <Grid.Col span={{ base: 12, md: 4 }}>
             <Select
               label="Tipo de comprobante"
-              value={invoiceType}
-              onChange={(v) => v && setInvoiceType(v as InvoiceType)}
-              data={[
-                { value: "A", label: "Factura A" },
-                { value: "B", label: "Factura B" },
-                { value: "X", label: "Comprobante X (No fiscal)" },
-              ]}
+              value="X"
+              data={[{ value: "X", label: "Comprobante X" }]}
+              disabled
             />
           </Grid.Col>
           <Grid.Col span={{ base: 12, md: 4 }}>

@@ -1337,7 +1337,7 @@ export default function SettingsPage() {
                     const n = billingStatus?.active_connections;
                     setConfirm({
                       title: "Generar facturas del período",
-                      message: `Se van a generar comprobantes para ${n != null ? `${n} conexiones activas` : "todas las conexiones activas"} (las ya facturadas se omiten). Fecha: ${issueDate || "hoy"}. Los recibos X quedan emitidos; las A/B quedan en borrador.`,
+                      message: `Se van a generar comprobantes para ${n != null ? `${n} conexiones activas` : "todas las conexiones activas"} (las ya facturadas se omiten). Fecha: ${issueDate || "hoy"}. Se crean como comprobante X hasta que se emita la factura fiscal.`,
                       confirmLabel: "Generar facturas",
                       onConfirm: async () => {
                         setError(null);

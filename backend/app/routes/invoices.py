@@ -205,15 +205,13 @@ def _invoice_to_dict(x: Invoice, payment_methods: list[str] | None = None) -> di
 @jwt_required(optional=True)
 def create_invoice_draft():
     """
-    Crea una factura.
-    - A/B: quedan en borrador (DRAFT) hasta POST /<id>/issue (CAE).
-    - X: se emite de una (recibo no fiscal); no usa borrador.
+    Crea un comprobante X.
+    Hasta que se emita la factura fiscal, el comprobante queda como X.
 
     Body:
     {
       "client_id": 1,
       "connection_id": 10,   // opcional
-      "invoice_type": "A" | "B" | "X",
       "total": "1234.56"
     }
     """
@@ -222,9 +220,8 @@ def create_invoice_draft():
     if not client_id:
         return jsonify({"error": "client_id_required"}), 400
 
-    invoice_type = (data.get("invoice_type") or "").upper().strip()
-    if invoice_type not in ("A", "B", "X"):
-        return jsonify({"error": "invalid_invoice_type"}), 400
+    # Al crear, el comprobante es X. A/B se definen recién al emitir.
+    invoice_type = "X"
 
     total_raw = data.get("total")
     if total_raw is None:
@@ -236,9 +233,8 @@ def create_invoice_draft():
         return jsonify({"error": "invalid_total"}), 400
 
     client = Client.query.get(int(client_id))
-    type_error = _invoice_type_error(invoice_type, client)
-    if type_error:
-        return jsonify(type_error[0]), type_error[1]
+    if not client:
+        return jsonify({"error": "client_not_found"}), 404
 
     issuer = _issuer()
 
@@ -700,7 +696,9 @@ def download_invoice_pdf(invoice_id: int):
 def _pdf_filename(x: Invoice) -> str:
     pv = str(x.point_of_sale).zfill(5)
     num = str(x.cbte_number or x.id).zfill(8)
-    return f"factura_{x.invoice_type}_{pv}_{num}.pdf"
+    from ..billing.pdf import display_invoice_type
+
+    return f"factura_{display_invoice_type(x)}_{pv}_{num}.pdf"
 
 
 # ─────────────────────────────────────────────
@@ -755,7 +753,11 @@ def send_invoice_email(invoice_id: int):
     # Armar email
     pv = str(x.point_of_sale).zfill(5)
     num = str(x.cbte_number or x.id).zfill(8)
-    subject = f"{issuer_name} — Factura {x.invoice_type} {pv}-{num}"
+    from ..billing.pdf import display_invoice_type
+
+    shown_type = display_invoice_type(x)
+    shown_word = "Factura" if shown_type in ("A", "B") else "Comprobante"
+    subject = f"{issuer_name} — {shown_word} {shown_type} {pv}-{num}"
 
     total_str = f"${Decimal(str(x.total)):,.2f}"
     due_str = x.due_date.strftime("%d/%m/%Y") if x.due_date else "N/A"
@@ -769,7 +771,7 @@ def send_invoice_email(invoice_id: int):
         <table style="border-collapse: collapse; width: 100%; margin: 16px 0;">
             <tr style="background: #f5f5f5;">
                 <td style="padding: 8px; border: 1px solid #ddd;"><b>Comprobante</b></td>
-                <td style="padding: 8px; border: 1px solid #ddd;">Factura {x.invoice_type} {pv}-{num}</td>
+                <td style="padding: 8px; border: 1px solid #ddd;">{shown_word} {shown_type} {pv}-{num}</td>
             </tr>
             <tr>
                 <td style="padding: 8px; border: 1px solid #ddd;"><b>Total</b></td>

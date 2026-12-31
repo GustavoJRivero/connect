@@ -137,19 +137,15 @@ def billing_status():
 @jwt_required(optional=True)
 def generate_monthly_invoices():
     """
-    Genera facturas para conexiones ACTIVE.
-
-    - Recibos X: siempre se emiten (no quedan en borrador).
-    - A/B: borrador salvo `issue: true` (emite con CAE si ARCA está activo).
+    Genera comprobantes X para conexiones ACTIVE.
+    La factura fiscal A/B se emite después, no al crear.
 
     Body opcional:
     {
-      "issue": true,           // también emitir A/B (X siempre se emite)
       "issue_date": "2026-01-31"
     }
     """
     data = request.get_json(silent=True) or {}
-    issue = bool(data.get("issue", False))
     issue_date = date.fromisoformat(data["issue_date"]) if data.get("issue_date") else today_local()
     due_days = int(_get_setting("billing.due_days", "10") or "10")
     due_date = issue_date + timedelta(days=due_days)
@@ -160,7 +156,7 @@ def generate_monthly_invoices():
         module="BILLING",
         action="GENERATE_START",
         message=f"Inicio de generación de facturas para {issue_date.isoformat()}",
-        details={"issue": issue, "issue_date": issue_date.isoformat(), "due_date": due_date.isoformat()},
+        details={"issue_date": issue_date.isoformat(), "due_date": due_date.isoformat()},
     )
 
     created = 0
@@ -208,14 +204,12 @@ def generate_monthly_invoices():
         )
         db.session.add(inv)
         db.session.flush()
-        # X siempre emitido; A/B solo si se pidió emitir directo.
-        if issue or itype == "X":
-            try:
-                _issue_auto_invoice(inv, client)
-            except Exception as e:
-                errors.append({"connection_id": x.id, "error": str(e)})
-                db.session.rollback()
-                continue
+        try:
+            _issue_auto_invoice(inv, client)
+        except Exception as e:
+            errors.append({"connection_id": x.id, "error": str(e)})
+            db.session.rollback()
+            continue
         created += 1
 
     db.session.commit()

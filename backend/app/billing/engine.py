@@ -34,19 +34,12 @@ logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 50
 
-# Por defecto el ciclo genera comprobantes X (recibos internos).
-# Si el cliente tiene `auto_fiscal_invoice`, emite A/B (con CAE si ARCA está activo).
+# El ciclo crea comprobantes X. La factura fiscal A/B se emite después.
 AUTO_INVOICE_TYPE = "X"
 
 
 def invoice_type_for_client(client: Client) -> str:
-    """Tipo de comprobante del ciclo automático para este cliente."""
-    if getattr(client, "auto_fiscal_invoice", False):
-        from ..afip.util import invoice_type_for_iva_condition
-
-        letter = invoice_type_for_iva_condition(client.iva_condition)
-        if letter in ("A", "B"):
-            return letter
+    """Al crear, el comprobante es X hasta que se emita la factura fiscal."""
     return AUTO_INVOICE_TYPE
 
 
@@ -382,8 +375,7 @@ def run_billing(
                     iva_amount=iva_amount,
                     iva_condition=client.iva_condition,
                     issue_date=billing_date,
-                    # X siempre se emite; A/B también si issue=True. En ambos casos hay vencimiento.
-                    due_date=billing_date + timedelta(days=due_days) if (issue or itype == "X") else None,
+                    due_date=billing_date + timedelta(days=due_days),
                     total=total,
                     period_start=actual_start if is_first else period_start,
                     period_end=period_end,
@@ -391,10 +383,8 @@ def run_billing(
                 )
                 db.session.add(inv)
                 db.session.flush()  # id para WSFE / logs
-                # X es recibo no fiscal: siempre se emite (no queda en borrador).
-                # A/B en borrador solo si no se pidió emitir directo.
-                if issue or itype == "X":
-                    _issue_auto_invoice(inv, client)
+                # El recibo X se emite al crear. A/B quedan para la emisión fiscal.
+                _issue_auto_invoice(inv, client)
                 created += 1
                 pending_count += 1
 
