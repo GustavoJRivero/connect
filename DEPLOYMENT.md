@@ -1,54 +1,61 @@
 # Deployment Guide (CI/CD)
 
-CI/CD listo para que cada push a `main` buildee imágenes en **GHCR** y haga deploy automático en el VPS por SSH.
+Cada push (incluido un merge) a `staging` despliega sólo a staging. Cada push a
+`production` despliega sólo a producción. No hay promoción automática entre las
+ramas, botón manual ni deploy desde `main`, otras ramas, tags o pull requests.
+GitHub Actions construye las imágenes, las publica en GHCR y actualiza el VPS por SSH.
 
-```mermaid
-flowchart LR
-  Dev[push a main] --> GHA[GitHub Actions]
-  GHA -->|build + push| GHCR[(ghcr.io/owner/connect-*)]
-  GHA -->|scp + ssh| VPS[VPS Debian]
-  subgraph VPS [VPS docker compose]
-    Caddy[Caddy proxy] --> FE[frontend nginx]
-    Caddy --> BE[backend gunicorn]
-    BE --> DB[(MySQL 8 vol mysql_data)]
-  end
-```
+**Transición:** primero integrar el nuevo workflow en `main` para retirar el
+trigger anterior. Configurar los ambientes y servidores **antes** de publicar
+las ramas `staging` y `production`: el primer push ya dispara el deploy. Ambas
+ramas deben incluir esta versión del workflow. Para promover una versión probada,
+integrar los cambios de `staging` en `production`.
 
 ## Archivos del repo
 
 - `.github/workflows/deploy.yml` — workflow de build + deploy.
 - `docker-compose.prod.yml` — compose de producción con `image:` (no `build:`).
 - `Caddyfile` — reverse proxy: `/api/*` → backend, resto → frontend.
-- `deploy.sh` — script en el server que hace pull, up y prune.
+- `deploy.sh` — actualiza los servicios y espera a que responda `/api/health`.
+- `ops/prepare-production.sh` — preparación inicial opcional de una VM nueva.
 
-## Secrets de GitHub
+## Configuración de los ambientes en GitHub
 
-`Settings → Secrets and variables → Actions → Secrets`:
+En **Settings → Environments**, un administrador debe crear `staging` y
+`production`, limitar cada ambiente a la rama homónima (no tags) y dejar
+desactivados los revisores obligatorios. Proteger las ramas contra pushes no
+autorizados. El usuario de deploy con acceso a Docker tiene privilegios equivalentes a root.
 
-| Secret             | Valor sugerido                                                 |
-|--------------------|----------------------------------------------------------------|
-| `SSH_HOST`         | `190.183.252.27`                                               |
-| `SSH_PORT`         | `22000`                                                        |
-| `SSH_USER`         | `deploy`                                                       |
-| `SSH_PRIVATE_KEY`  | clave privada OpenSSH del usuario `deploy` (incluye `-----BEGIN OPENSSH PRIVATE KEY-----`) |
-| `DEPLOY_PATH`      | `/opt/connect`                                                 |
+- Staging mantiene `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `SSH_PRIVATE_KEY` y
+  `DEPLOY_PATH`. `SSH_FINGERPRINT` (Ed25519) es opcional para compatibilidad. Los secrets
+  actuales del repo siguen funcionando; migrarlos al ambiente `staging` y quitar
+  los globales una vez verificado el cambio.
+- En el ambiente `production` (no en el repositorio), cargar en **Environment variables**
+  `PRODUCTION_SSH_HOST`, `PRODUCTION_SSH_PORT` (puerto externo),
+  `PRODUCTION_SSH_USER` (`deploy`) y `PRODUCTION_DEPLOY_PATH` (`/opt/connect`).
+- En **Environment secrets** de `production`, cargar `PRODUCTION_SSH_PRIVATE_KEY`
+  (clave OpenSSH exclusiva de este VPS) y `PRODUCTION_SSH_FINGERPRINT` (sólo el
+  campo `SHA256:...` que devuelve `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
+  en la consola del VPS). Si falta un dato o no coincide la huella, el workflow
+  se detiene antes de copiar archivos.
 
 ## Variables de GitHub (no secretos)
 
 `Settings → Secrets and variables → Actions → Variables`:
 
-| Variable                  | Valor                                                                      |
-|---------------------------|----------------------------------------------------------------------------|
-| `REACT_APP_API_BASE_URL`  | dejar **vacío** para que el frontend use `/api` mismo origen (vía Caddy). |
-
-> Si más adelante el backend va por subdominio aparte (`api.midominio.com`), poné ahí esa URL completa.
+Dejar sin definir `REACT_APP_API_BASE_URL` (staging) y
+`PRODUCTION_REACT_APP_API_BASE_URL` (producción) para servir `/api` con Caddy
+en el mismo origen. Si se usa otro dominio, definir la URL de cada API a nivel
+de repositorio: el build corre antes del job asociado al ambiente.
 
 El nombre del repo se toma de `${{ github.repository }}` y se convierte a minúsculas para GHCR. Para `GustavoJRivero/connect` queda:
 
 - `ghcr.io/gustavojrivero/connect-backend`
 - `ghcr.io/gustavojrivero/connect-frontend`
 
-Ambas imágenes se publican con tag `latest` y con `tag = sha corto` para rollback.
+Cada imagen lleva el alias de la rama y el tag `<rama>-<sha de 12 caracteres>`.
+El deploy usa este último incluso si el `.env` antiguo define `IMAGE_TAG=latest`.
+Las cachés también están separadas por rama.
 
 ## Setup en el VPS (Debian 12, una sola vez)
 
@@ -66,7 +73,30 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.
   > /etc/apt/sources.list.d/docker.list
 apt-get update
 apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
 
+Para una **VM nueva de producción** con Docker y OpenSSL, copiar al servidor
+`ops/prepare-production.sh` y la clave **pública** de deploy. Desde su consola:
+
+```bash
+bash prepare-production.sh app.ejemplo.com connect_production_deploy.pub
+```
+
+El script crea `deploy`, autoriza esa clave y genera `/opt/connect/.env` con
+secretos nuevos. Se detiene si ya existe el usuario o el directorio. No despliega.
+El proxy publica `80` y `443` en la VM. Con NAT `8088 → 80` y `443 → 443`,
+usar `https://app.ejemplo.com` y asegurar que el dominio apunte a la IP pública
+y que el puerto 443 llegue a Caddy para TLS-ALPN-01. El HTTP externo usa `:8088`.
+No hace falta editar el Caddyfile. Abrir SSH sólo en el puerto que corresponda
+en la VM (p. ej. `22` para NAT `22000 → 22`).
+
+Después del primer arranque, usar `BOOTSTRAP_TOKEN` del `.env` para crear el
+administrador y quitar el token al terminar. Validar las integraciones antes de
+habilitar escrituras en MikroTik y SmartOLT o facturación real.
+
+### Alternativa manual (no ejecutar si se usó el script)
+
+```bash
 # 2. Usuario deploy con acceso a Docker
 adduser --disabled-password --gecos "" deploy
 usermod -aG docker deploy
@@ -84,32 +114,35 @@ chown -R deploy:deploy /opt/connect
 
 # 5. Firewall: abrir el puerto que use Caddy
 #    (si usás ufw)
-ufw allow 22000/tcp
-ufw allow 8088/tcp
-# ufw allow 44333/tcp  # solo si vas a usar HTTPS por ese puerto
+# Autorizar el puerto SSH interno antes de activar el firewall.
+ufw allow 80/tcp
+ufw allow 443/tcp
 ```
 
 Generar el par de claves (en tu máquina), si todavía no existe:
 
 ```bash
-ssh-keygen -t ed25519 -C "github-actions-connect" -f ~/.ssh/connect_deploy
-# - ~/.ssh/connect_deploy        → contenido va al secret SSH_PRIVATE_KEY
-# - ~/.ssh/connect_deploy.pub    → va a /home/deploy/.ssh/authorized_keys
+ssh-keygen -t ed25519 -C "github-actions-connect-production" -f ~/.ssh/connect_production_deploy
+# - clave privada → secret PRODUCTION_SSH_PRIVATE_KEY del ambiente
+# - archivo .pub → /home/deploy/.ssh/authorized_keys
 ```
 
 ## Archivo `.env` en el VPS
 
-Crear `/opt/connect/.env` (no se versiona). Plantilla:
+En el setup manual, crear `/opt/connect/.env` (no se versiona). Usar contraseñas
+y claves independientes por ambiente, por ejemplo `openssl rand -hex 32` para
+cada secreto. Reemplazar los valores de ejemplo antes del primer arranque:
 
 ```env
 # Imágenes (las publica GitHub Actions; conviene fijarlas en .env también)
 BACKEND_IMAGE=ghcr.io/gustavojrivero/connect-backend
 FRONTEND_IMAGE=ghcr.io/gustavojrivero/connect-frontend
-IMAGE_TAG=latest
+IMAGE_TAG=production
 
 # Puertos publicados por el reverse proxy (host:contenedor)
-PROXY_HTTP_PORT=8088
-PROXY_HTTPS_PORT=44333
+SITE_ADDRESS=app.ejemplo.com
+PROXY_HTTP_PORT=80
+PROXY_HTTPS_PORT=443
 
 # MySQL
 MYSQL_DATABASE=sistemaconnect
@@ -120,6 +153,7 @@ MYSQL_ROOT_PASSWORD=cambiar-esto
 FLASK_ENV=production
 SECRET_KEY=cambiar-clave-larga-1
 JWT_SECRET_KEY=cambiar-clave-larga-2
+BOOTSTRAP_TOKEN=cambiar-token-inicial
 
 # AFIP (opcional)
 AFIP_ENV=HOMOLOGACION
@@ -132,6 +166,8 @@ MIKROTIK_HOST=
 MIKROTIK_PORT=8728
 MIKROTIK_USER=
 MIKROTIK_PASS=
+MIKROTIK_WRITES_DISABLED=true
+SMARTOLT_WRITES_DISABLED=true
 ```
 
 Permisos:
@@ -147,55 +183,28 @@ Si el repo de GHCR está **privado**, hay que loguear el host una vez:
 echo "<PAT_con_read:packages>" | docker login ghcr.io -u <tu-usuario-github> --password-stdin
 ```
 
-## Primer deploy manual (smoke test)
-
-Antes del primer push automático conviene probar a mano en el server:
+## Verificación tras el primer push a cada rama
 
 ```bash
 sudo -iu deploy
 cd /opt/connect
-
-# Subir manualmente compose, Caddyfile y deploy.sh la primera vez
-# (después el workflow los sobrescribe en cada deploy):
-#   scp -P 22000 docker-compose.prod.yml Caddyfile deploy.sh deploy@190.183.252.27:/opt/connect/
-
-chmod +x deploy.sh
-./deploy.sh
+docker compose -f docker-compose.prod.yml ps
+curl -fsS https://app.ejemplo.com/api/health
 ```
 
-Verificar:
-
-- `docker compose -f docker-compose.prod.yml ps` (todos `running`).
-- `curl -I http://localhost:8088/` desde el server.
-- `http://190.183.252.27:8088/` desde fuera (recordar abrir el puerto en el firewall del proveedor del VPS, no solo `ufw`).
+Verificar que frontend y backend usen el tag de la rama y commit correctos.
 
 ## Rollback
 
-Cada deploy publica el tag corto del commit. Para volver atrás:
+Para volver a las imágenes anteriores, usar su tag exacto en el servidor correspondiente:
 
 ```bash
 # desde /opt/connect en el server
-IMAGE_TAG=<sha-anterior> ./deploy.sh
+IMAGE_TAG=production-abc123def456 ./deploy.sh
 ```
 
-(El sha aparece en el nombre del run de GitHub Actions y en GHCR como tag.)
-
-## Cuando haya dominio real
-
-1. Apuntar `app.tudominio.com` a `190.183.252.27`.
-2. Cambiar en `Caddyfile` el bloque `:80` por:
-
-   ```caddyfile
-   app.tudominio.com {
-       encode zstd gzip
-       handle /api/* { reverse_proxy backend:5001 }
-       handle       { reverse_proxy frontend:80 }
-   }
-   ```
-
-   y quitar `auto_https off`.
-3. Si Caddy va a emitir TLS automático, mapear los puertos del proxy a `80:80` y `443:443` en `docker-compose.prod.yml` (o cambiar `PROXY_HTTP_PORT` / `PROXY_HTTPS_PORT` en `.env`) y abrir esos puertos.
-4. Re-deploy.
+Esto no revierte migraciones de MySQL. Verificar compatibilidad y contar con
+un backup antes de desplegar cambios de esquema.
 
 ## Notas de seguridad
 

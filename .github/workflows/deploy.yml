@@ -1,10 +1,11 @@
 name: Build and Deploy
+run-name: Deploy ${{ github.ref_name }} · ${{ github.sha }}
 
 on:
   push:
     branches:
-      - main
-  workflow_dispatch:
+      - staging
+      - production
 
 env:
   REGISTRY: ghcr.io
@@ -13,7 +14,6 @@ env:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: deploy-${{ github.ref }}
@@ -23,6 +23,9 @@ jobs:
   build-and-push:
     name: Build and push images to GHCR
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     outputs:
       image_tag: ${{ steps.meta.outputs.image_tag }}
       backend_image_ref: ${{ steps.meta.outputs.backend_image_ref }}
@@ -36,8 +39,7 @@ jobs:
         run: |
           BACKEND_REPO=$(echo "${{ env.BACKEND_IMAGE }}" | tr '[:upper:]' '[:lower:]')
           FRONTEND_REPO=$(echo "${{ env.FRONTEND_IMAGE }}" | tr '[:upper:]' '[:lower:]')
-          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-12)
-          echo "image_tag=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=${GITHUB_REF_NAME}-${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
           echo "backend_image_ref=${BACKEND_REPO}" >> "$GITHUB_OUTPUT"
           echo "frontend_image_ref=${FRONTEND_REPO}" >> "$GITHUB_OUTPUT"
 
@@ -59,10 +61,10 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            ${{ steps.meta.outputs.backend_image_ref }}:latest
+            ${{ steps.meta.outputs.backend_image_ref }}:${{ github.ref_name }}
             ${{ steps.meta.outputs.backend_image_ref }}:${{ steps.meta.outputs.image_tag }}
-          cache-from: type=registry,ref=${{ steps.meta.outputs.backend_image_ref }}:buildcache
-          cache-to: type=registry,ref=${{ steps.meta.outputs.backend_image_ref }}:buildcache,mode=max
+          cache-from: type=registry,ref=${{ steps.meta.outputs.backend_image_ref }}:buildcache-${{ github.ref_name }}
+          cache-to: type=registry,ref=${{ steps.meta.outputs.backend_image_ref }}:buildcache-${{ github.ref_name }},mode=max
 
       - name: Build and push frontend
         uses: docker/build-push-action@v6
@@ -72,46 +74,72 @@ jobs:
           platforms: linux/amd64
           push: true
           build-args: |
-            REACT_APP_API_BASE_URL=${{ vars.REACT_APP_API_BASE_URL || '' }}
+            REACT_APP_API_BASE_URL=${{ vars[github.ref_name == 'staging' && 'REACT_APP_API_BASE_URL' || 'PRODUCTION_REACT_APP_API_BASE_URL'] }}
           tags: |
-            ${{ steps.meta.outputs.frontend_image_ref }}:latest
+            ${{ steps.meta.outputs.frontend_image_ref }}:${{ github.ref_name }}
             ${{ steps.meta.outputs.frontend_image_ref }}:${{ steps.meta.outputs.image_tag }}
-          cache-from: type=registry,ref=${{ steps.meta.outputs.frontend_image_ref }}:buildcache
-          cache-to: type=registry,ref=${{ steps.meta.outputs.frontend_image_ref }}:buildcache,mode=max
+          cache-from: type=registry,ref=${{ steps.meta.outputs.frontend_image_ref }}:buildcache-${{ github.ref_name }}
+          cache-to: type=registry,ref=${{ steps.meta.outputs.frontend_image_ref }}:buildcache-${{ github.ref_name }},mode=max
 
   deploy:
-    name: Deploy to VPS
+    name: Deploy to ${{ github.ref_name }}
     runs-on: ubuntu-latest
     needs: build-and-push
+    environment: ${{ github.ref_name }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Copy server files via SCP
-        uses: appleboy/scp-action@v0.1.7
         with:
-          host: ${{ secrets.SSH_HOST }}
-          port: ${{ secrets.SSH_PORT }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: "docker-compose.prod.yml,Caddyfile,deploy.sh"
-          target: ${{ secrets.DEPLOY_PATH }}
-          overwrite: true
+          persist-credentials: false
 
-      - name: Run deploy script over SSH
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          port: ${{ secrets.SSH_PORT }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          envs: GITHUB_REPOSITORY,IMAGE_TAG
-          script_stop: true
-          script: |
-            set -euo pipefail
-            cd "${{ secrets.DEPLOY_PATH }}"
-            chmod +x deploy.sh
-            export IMAGE_TAG="${{ needs.build-and-push.outputs.image_tag }}"
-            export BACKEND_IMAGE="${{ needs.build-and-push.outputs.backend_image_ref }}"
-            export FRONTEND_IMAGE="${{ needs.build-and-push.outputs.frontend_image_ref }}"
-            ./deploy.sh
+      - name: Deploy via SSH
+        shell: bash
+        env:
+          # Ninguna variable vacía de producción debe heredar el destino de staging.
+          SSH_HOST: ${{ github.ref_name == 'production' && vars.PRODUCTION_SSH_HOST || github.ref_name == 'staging' && secrets.SSH_HOST || '' }}
+          SSH_PORT: ${{ github.ref_name == 'production' && vars.PRODUCTION_SSH_PORT || github.ref_name == 'staging' && secrets.SSH_PORT || '' }}
+          SSH_USER: ${{ github.ref_name == 'production' && vars.PRODUCTION_SSH_USER || github.ref_name == 'staging' && secrets.SSH_USER || '' }}
+          DEPLOY_PATH: ${{ github.ref_name == 'production' && vars.PRODUCTION_DEPLOY_PATH || github.ref_name == 'staging' && secrets.DEPLOY_PATH || '' }}
+          SSH_PRIVATE_KEY: ${{ secrets[github.ref_name == 'staging' && 'SSH_PRIVATE_KEY' || 'PRODUCTION_SSH_PRIVATE_KEY'] }}
+          SSH_FINGERPRINT: ${{ secrets[github.ref_name == 'staging' && 'SSH_FINGERPRINT' || 'PRODUCTION_SSH_FINGERPRINT'] }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+          BACKEND_IMAGE: ${{ needs.build-and-push.outputs.backend_image_ref }}
+          FRONTEND_IMAGE: ${{ needs.build-and-push.outputs.frontend_image_ref }}
+        run: |
+          set -euo pipefail
+          required=(SSH_HOST SSH_PORT SSH_USER SSH_PRIVATE_KEY DEPLOY_PATH IMAGE_TAG BACKEND_IMAGE FRONTEND_IMAGE)
+          if [[ "$GITHUB_REF_NAME" == production ]]; then
+            required+=(SSH_FINGERPRINT)
+          fi
+          for key in "${required[@]}"; do
+            if [[ -z "${!key}" ]]; then
+              echo "::error::Missing $key for $GITHUB_REF_NAME"
+              exit 1
+            fi
+          done
+          [[ "$IMAGE_TAG" == "$GITHUB_REF_NAME-${GITHUB_SHA:0:12}" ]]
+          [[ "$DEPLOY_PATH" =~ ^/[a-zA-Z0-9_./-]+$ && "$DEPLOY_PATH" != *..* ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$tmp/key"
+          unset SSH_PRIVATE_KEY
+          opts=(-i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
+                -o "Port=$SSH_PORT" -o "UserKnownHostsFile=$tmp/known_hosts")
+          if [[ -n "$SSH_FINGERPRINT" ]]; then
+            # Verificar la misma clave Ed25519 antes del SCP y del deploy.
+            ssh-keyscan -T 10 -p "$SSH_PORT" -t ed25519 "$SSH_HOST" > "$tmp/known_hosts"
+            actual=$(ssh-keygen -E sha256 -lf "$tmp/known_hosts" | awk '{print $2}')
+            if [[ "$actual" != "$SSH_FINGERPRINT" ]]; then
+              echo "::error::SSH host fingerprint mismatch"
+              exit 1
+            fi
+            opts+=(-o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes)
+          else
+            # Compatibilidad con staging mientras no se configure SSH_FINGERPRINT.
+            opts+=(-o StrictHostKeyChecking=accept-new)
+          fi
+          target="$SSH_USER@$SSH_HOST"
+          scp "${opts[@]}" docker-compose.prod.yml Caddyfile deploy.sh "$target:$DEPLOY_PATH/"
+          ssh "${opts[@]}" "$target" \
+            "cd '$DEPLOY_PATH' && chmod +x deploy.sh && IMAGE_TAG='$IMAGE_TAG' BACKEND_IMAGE='$BACKEND_IMAGE' FRONTEND_IMAGE='$FRONTEND_IMAGE' ./deploy.sh"
