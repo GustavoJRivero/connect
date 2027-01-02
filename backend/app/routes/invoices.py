@@ -281,15 +281,21 @@ def _invoice_type_error(invoice_type: str, client: Client | None) -> tuple[dict,
     return None
 
 
-def _emit_invoice(x: Invoice) -> tuple[dict | None, int]:
-    """Emite la factura. No hace commit. Devuelve (error, http) o (None, 200)."""
+def _emit_invoice(x: Invoice, *, invoice_type: str | None = None) -> tuple[dict | None, int]:
+    """
+    Emite la factura. No hace commit.
+    `invoice_type` permite pedir CAE como A/B sin persistir el cambio de letra
+    hasta que la emisión fiscal termine bien.
+    Devuelve (error, http) o (None, 200).
+    """
     invoice_id = int(x.id) if x.id else None
+    itype = str(invoice_type or x.invoice_type or "").upper()
     if not x.due_date:
         due_days = int(_get_setting("billing.due_days", "10"))
         x.due_date = today_local() + timedelta(days=due_days)
 
     afip_cfg = _afip_config()
-    should_use_afip = bool(afip_cfg["enabled"]) and x.invoice_type in ("A", "B")
+    should_use_afip = bool(afip_cfg["enabled"]) and itype in ("A", "B")
     client = Client.query.get(x.client_id) if x.client_id else None
 
     try:
@@ -315,10 +321,10 @@ def _emit_invoice(x: Invoice) -> tuple[dict | None, int]:
         slog(
             module="AFIP",
             action="INVOICE_REQUEST",
-            message=f"Solicitando CAE para factura #{invoice_id} ({x.invoice_type}) — total={x.total}",
+            message=f"Solicitando CAE para factura #{invoice_id} ({itype}) — total={x.total}",
             details={
                 "invoice_id": invoice_id,
-                "invoice_type": x.invoice_type,
+                "invoice_type": itype,
                 "total": str(x.total),
                 "point_of_sale": x.point_of_sale,
                 "doc_type": doc_type,
@@ -341,7 +347,7 @@ def _emit_invoice(x: Invoice) -> tuple[dict | None, int]:
             )
             issued = afip.issue_invoice(
                 point_of_sale=int(x.point_of_sale),
-                invoice_type=str(x.invoice_type),
+                invoice_type=itype,
                 total=Decimal(str(x.total or 0)),
                 iva_percent=iva_percent_default,
                 issue_date=(x.issue_date or today_local()),
@@ -351,6 +357,7 @@ def _emit_invoice(x: Invoice) -> tuple[dict | None, int]:
                 doc_number=doc_number,
                 iva_condition_receptor=int(x.iva_condition),
             )
+            x.invoice_type = itype
             x.cbte_number = int(issued.cbte_number)
             x.cae = str(issued.cae)
             x.cae_due_date = issued.cae_due_date
@@ -394,7 +401,8 @@ def _emit_invoice(x: Invoice) -> tuple[dict | None, int]:
             )
             return {"error": "afip_issue_failed", "message": str(e)}, 500
     else:
-        x.cbte_number = _next_cbte_number(point_of_sale=x.point_of_sale, invoice_type=x.invoice_type)
+        x.invoice_type = itype
+        x.cbte_number = _next_cbte_number(point_of_sale=x.point_of_sale, invoice_type=itype)
         x.status = "ISSUED"
 
     try:
@@ -405,6 +413,18 @@ def _emit_invoice(x: Invoice) -> tuple[dict | None, int]:
     return None, 200
 
 
+def _pending_fiscal_issue(x: Invoice) -> bool:
+    """A/B sin CAE que todavía se pueden emitir o reintentar."""
+    itype = (x.invoice_type or "").upper()
+    status = (x.status or "").upper()
+    if itype not in ("A", "B") or x.cae:
+        return False
+    if status == "DRAFT":
+        return True
+    # Conversión fallida: quedó como A/B emitida/pagada, sin número ni CAE.
+    return status in ("ISSUED", "PAID") and x.cbte_number is None
+
+
 @bp.post("/<int:invoice_id>/issue")
 @jwt_required(optional=True)
 def issue_invoice(invoice_id: int):
@@ -412,6 +432,7 @@ def issue_invoice(invoice_id: int):
     Emite factura fiscal:
     - Borrador A/B → emite con CAE (si ARCA está habilitado).
     - Recibo X emitido/pagado → lo convierte in-place a Factura A/B según el cliente.
+    - A/B ya marcada sin CAE ni número → reintenta la emisión fiscal.
     - Borrador X legado → lo emite como recibo (numeración interna).
     """
     x = Invoice.query.get_or_404(invoice_id)
@@ -443,17 +464,25 @@ def issue_invoice(invoice_id: int):
         x = Invoice.query.get(invoice_id)
         return jsonify(_invoice_to_dict(x))
 
-    if status != "DRAFT":
+    pending_fiscal = _pending_fiscal_issue(x)
+    if not pending_fiscal and status != "DRAFT":
         return jsonify({"error": "invalid_status"}), 409
 
     type_error = _invoice_type_error(x.invoice_type, Client.query.get(x.client_id))
     if type_error:
         return jsonify(type_error[0]), type_error[1]
 
+    was_paid = status == "PAID"
     err, err_status = _emit_invoice(x)
-    db.session.commit()
     if err:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
         return jsonify(err), err_status
+    if was_paid and x.status == "ISSUED":
+        x.status = "PAID"
+    db.session.commit()
     return jsonify(_invoice_to_dict(x))
 
 

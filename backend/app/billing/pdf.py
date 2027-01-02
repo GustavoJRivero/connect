@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import os
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -139,6 +140,23 @@ def display_invoice_type(invoice: Invoice) -> str:
     if (getattr(invoice, "status", None) or "").upper() == "DRAFT":
         return "X"
     return (invoice.invoice_type or "X").upper()
+
+
+_INTERNAL_CONVERT_NOTE = re.compile(
+    r"^Convertido de recibo X a Factura [AB] \(mismo comprobante\)\.$"
+)
+
+
+def client_visible_invoice_notes(notes: str | None) -> str | None:
+    """Oculta notas internas del sistema en el comprobante que ve el cliente."""
+    if not notes:
+        return None
+    kept = [
+        line.strip()
+        for line in str(notes).splitlines()
+        if line.strip() and not _INTERNAL_CONVERT_NOTE.match(line.strip())
+    ]
+    return "\n".join(kept) or None
 
 
 def _build_afip_qr_url(invoice: Invoice, client: Client | None) -> str | None:
@@ -730,8 +748,8 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
     elements.append(Spacer(1, 4 * mm))
     elements.append(totals_wrapper)
 
-    # Observaciones.
-    invoice_notes = getattr(invoice, "notes", None)
+    # Observaciones. Las notas internas de conversión no van al comprobante.
+    invoice_notes = client_visible_invoice_notes(getattr(invoice, "notes", None))
     if invoice_notes:
         elements.append(Spacer(1, 4 * mm))
         elements.append(Paragraph("OBSERVACIONES", style_section_title))

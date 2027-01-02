@@ -879,11 +879,25 @@ function ClientDetail(props: { clientId: number; revision: number; onBack: () =>
     return String(x.status || "").toUpperCase() === "DRAFT" && String(x.invoice_type || "").toUpperCase() === "X";
   }
 
-  function canEmitFiscal(x: { status?: unknown; invoice_type?: unknown; converted_to_invoice_id?: unknown; cae?: unknown }) {
+  function canEmitFiscal(x: {
+    status?: unknown;
+    invoice_type?: unknown;
+    converted_to_invoice_id?: unknown;
+    cae?: unknown;
+    cbte_number?: unknown;
+  }) {
     const status = String(x.status || "").toUpperCase();
     const type = String(x.invoice_type || "").toUpperCase();
     if (status === "DRAFT" && (type === "A" || type === "B")) return true;
     if (type === "X" && (status === "ISSUED" || status === "PAID") && !x.converted_to_invoice_id && !x.cae) return true;
+    if (
+      (type === "A" || type === "B") &&
+      (status === "ISSUED" || status === "PAID") &&
+      !x.cae &&
+      !x.cbte_number
+    ) {
+      return true;
+    }
     return false;
   }
 
