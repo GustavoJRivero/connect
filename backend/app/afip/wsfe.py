@@ -18,11 +18,13 @@ from typing import Any, Callable
 from xml.etree import ElementTree as ET
 
 import logging
+import ssl
 
 import requests
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.serialization import pkcs7
+from requests.adapters import HTTPAdapter
 
 from .util import CBTE_TYPE_MAP
 
@@ -30,6 +32,22 @@ from .util import CBTE_TYPE_MAP
 SOAP_ENV_NS = "http://schemas.xmlsoap.org/soap/envelope/"
 
 logger = logging.getLogger(__name__)
+
+
+class _AfipTlsAdapter(HTTPAdapter):
+    """WSFE de producción todavía negocia DH chico; OpenSSL 3 lo rechaza en SECLEVEL=2."""
+
+    def init_poolmanager(self, *args, **kwargs):
+        context = ssl.create_default_context()
+        context.set_ciphers("DEFAULT:@SECLEVEL=1")
+        kwargs["ssl_context"] = context
+        return super().init_poolmanager(*args, **kwargs)
+
+
+def _afip_session() -> requests.Session:
+    session = requests.Session()
+    session.mount("https://", _AfipTlsAdapter())
+    return session
 
 
 class AfipIntegrationError(RuntimeError):
@@ -198,7 +216,7 @@ class AfipWsfeClient:
 </soapenv:Envelope>"""
 
         try:
-            r = requests.post(
+            r = _afip_session().post(
                 wsaa_url,
                 data=envelope.encode("utf-8"),
                 headers={
@@ -260,7 +278,7 @@ class AfipWsfeClient:
   </soapenv:Body>
 </soapenv:Envelope>"""
         try:
-            r = requests.post(
+            r = _afip_session().post(
                 wsfe_url,
                 data=envelope.encode("utf-8"),
                 headers={"Content-Type": "text/xml; charset=utf-8"},
