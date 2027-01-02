@@ -401,6 +401,12 @@ export const api = {
       body: JSON.stringify({ cut_profile }),
     });
   },
+  retireClient(id: number) {
+    return request(`/api/clients/${id}/retire`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  },
   createClient(payload: any) {
     return request("/api/clients", { method: "POST", body: JSON.stringify(payload) });
   },

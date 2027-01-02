@@ -621,6 +621,28 @@ export default function ClientsPage() {
                           </Menu.Target>
                           <Menu.Dropdown>
                             <Menu.Item onClick={() => navigate(`/clients/${c.id}`)}>Ver detalle</Menu.Item>
+                            {canEdit && String(c.status ?? "ACTIVE") !== "RETIRED" ? (
+                              <Menu.Item
+                                color="red"
+                                onClick={() => setConfirm({
+                                  title: `Marcar como retirado #${c.id}`,
+                                  message: `El cliente "${String(c.full_name ?? "")}" dio de baja el servicio y se retiró el equipo (ONU). Quedará como Retirado y no figurará como deudor ni recibirá recordatorios SMS, aunque tenga deudas pendientes.`,
+                                  confirmLabel: "Marcar como retirado",
+                                  danger: true,
+                                  onConfirm: async () => {
+                                    try {
+                                      await api.retireClient(Number(c.id));
+                                      notifySuccess("El cliente quedó marcado como retirado.");
+                                      await reloadList();
+                                    } catch (e: unknown) {
+                                      setError(formatApiError(e));
+                                    }
+                                  },
+                                })}
+                              >
+                                Marcar como retirado
+                              </Menu.Item>
+                            ) : null}
                             {canDelete ? (
                               <>
                                 <Menu.Divider />
@@ -1036,6 +1058,25 @@ function ClientDetail(props: { clientId: number; revision: number; onBack: () =>
     });
   }
 
+  function retireClient() {
+    setConfirm({
+      title: "Marcar como retirado",
+      message: "El cliente dio de baja el servicio y se retiró el equipo (ONU). Quedará como Retirado, se deshabilitará el portal y no figurará como deudor ni recibirá recordatorios SMS, aunque tenga deudas pendientes. Si más adelante vuelve, al crear una conexión nueva el cliente vuelve a Activo.",
+      confirmLabel: "Marcar como retirado",
+      danger: true,
+      onConfirm: async () => {
+        setError(null);
+        try {
+          await api.retireClient(props.clientId);
+          notifySuccess("El cliente quedó marcado como retirado.");
+          await reloadDetail();
+        } catch (e: unknown) {
+          setError(formatApiError(e));
+        }
+      },
+    });
+  }
+
   const connections = (client?.connections ?? []) as {
     id: number;
     pppoe_name?: string;
@@ -1058,7 +1099,7 @@ function ClientDetail(props: { clientId: number; revision: number; onBack: () =>
   }[];
   const doc = fmtDoc(client?.kind, client?.dni, client?.cuit);
   const portalUnavailable = !client?.is_active || client.status === "RETIRED"
-    ? "El cliente no está activo."
+    ? "El cliente está retirado."
     : !client.portal?.enabled ? "Habilitá el portal en Editar → Estado y portal." : null;
   const sortedConnections = sortDetailRows(connections, connSort, {
     id: (c) => c.id,
@@ -1107,8 +1148,10 @@ function ClientDetail(props: { clientId: number; revision: number; onBack: () =>
   const hasCoords = Number.isFinite(locLat) && Number.isFinite(locLng);
   const locationHref = mapsHref(client?.location_url, hasCoords ? locLat : null, hasCoords ? locLng : null);
   const locationLabel = client?.address?.trim() || (hasCoords ? "Ver mapa" : "");
-  const activeCount = connections.filter((c) => c.status !== "CUT").length;
-  const serviceState = !connections.length
+  const activeCount = connections.filter((c) => c.status === "ACTIVE").length;
+  const serviceState = client?.status === "RETIRED"
+    ? { label: "Retirado", color: "gray" }
+    : !connections.length
     ? { label: "Sin servicios", color: "gray" }
     : activeCount === 0
       ? { label: "Suspendido", color: "red" }
@@ -1283,7 +1326,12 @@ function ClientDetail(props: { clientId: number; revision: number; onBack: () =>
                       {canEdit ? (
                         <>
                           <Menu.Divider />
-                          <Menu.Item color="red" onClick={suspendAllServices}>Suspender todos los servicios</Menu.Item>
+                          {client.status !== "RETIRED" ? (
+                            <Menu.Item color="red" onClick={suspendAllServices}>Suspender todos los servicios</Menu.Item>
+                          ) : null}
+                          {client.status !== "RETIRED" ? (
+                            <Menu.Item color="red" onClick={retireClient}>Marcar como retirado</Menu.Item>
+                          ) : null}
                         </>
                       ) : null}
                     </Menu.Dropdown>
@@ -1488,7 +1536,7 @@ function ClientDetail(props: { clientId: number; revision: number; onBack: () =>
                                 <IconPencil size={20} />
                               </ActionIcon>
                             </Tooltip>
-                            {conn.status === "CUT" ? (
+                            {client?.status === "RETIRED" || conn.status === "DISABLED" ? null : conn.status === "CUT" ? (
                               <Tooltip label="Restaurar">
                                 <ActionIcon size="lg" variant="filled" color="teal" onClick={() => cutRestore(conn)} aria-label="Restaurar">
                                   <IconRestore size={20} />

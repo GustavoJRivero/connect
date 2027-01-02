@@ -166,7 +166,7 @@ def generate_monthly_invoices():
     conns = Connection.query.filter_by(status="ACTIVE").all()
     for x in conns:
         client = db.session.get(Client, x.client_id)
-        if not client or not client.is_active:
+        if not client or not client.is_active or getattr(client, "status", "ACTIVE") == "RETIRED":
             skipped += 1
             continue
 
