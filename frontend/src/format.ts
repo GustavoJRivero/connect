@@ -43,6 +43,7 @@ export function lastOfMonthISO(): string {
 const CONNECTION_STATUS: Record<string, string> = {
   ACTIVE: "Activo",
   CUT: "Cortado",
+  DISABLED: "Retirado",
 };
 
 export function connectionStatusLabel(status?: string | null): string {

@@ -296,7 +296,7 @@ def run_billing(
 
             try:
                 client = Client.query.get(x.client_id)
-                if not client or not client.is_active:
+                if not client or not client.is_active or getattr(client, "status", "ACTIVE") == "RETIRED":
                     slog(
                         module="BILLING",
                         action="CONNECTION_SKIPPED",

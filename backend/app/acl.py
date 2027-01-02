@@ -103,6 +103,7 @@ _SUB_ACTIONS = {
     "cut": "Cortó el servicio de",
     "restore": "Restauró el servicio de",
     "suspend_services": "Suspendió los servicios de",
+    "retire": "Marcó como retirado a",
     "issue": "Emitió",
     "send_email": "Envió por email",
     "retry": "Reintentó",

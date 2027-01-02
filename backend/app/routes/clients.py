@@ -321,7 +321,11 @@ def list_clients():
 
     debt_filter = (request.args.get("debt") or "").strip().lower()
     if debt_filter == "debtors":
+        # Un cliente retirado conserva la deuda en su ficha, pero deja de
+        # figurar como deudor para cobranza, filtros y recordatorios.
         base_filters.append(debt_total_sq > 0)
+        base_filters.append(Client.status != "RETIRED")
+        base_filters.append(Client.is_active.is_(True))
     elif debt_filter == "current":
         base_filters.append(debt_total_sq <= 0)
 
@@ -687,6 +691,10 @@ def update_client(client_id: int):
         return e.to_response()
     if "is_active" in data:
         c.is_active = bool(data.get("is_active"))
+        if not c.is_active:
+            c.status = "RETIRED"
+        elif getattr(c, "status", "ACTIVE") == "RETIRED":
+            c.status = "ACTIVE"
 
     if c.auto_fiscal_invoice and invoice_type_for_iva_condition(c.iva_condition) == "A" and not c.cuit:
         return jsonify(
@@ -844,11 +852,18 @@ def suspend_services(client_id: int):
     cut_profile = (data.get("cut_profile") or "suspended").strip()
 
     c = Client.query.get_or_404(client_id)
+    if getattr(c, "status", "ACTIVE") == "RETIRED" or not c.is_active:
+        return jsonify({
+            "error": "client_retired",
+            "message": "El cliente está retirado. No se pueden suspender sus servicios.",
+        }), 409
     conns = list(c.connections or [])
     if not conns:
         return jsonify({"status": "ok", "client_id": int(c.id), "jobs": []})
 
     for x in conns:
+        if x.status == "DISABLED":
+            continue
         x.status = "CUT"
         x.mikrotik_profile = cut_profile
 
@@ -856,7 +871,7 @@ def suspend_services(client_id: int):
 
     jobs = []
     for x in conns:
-        if not getattr(x, "server_id", None):
+        if x.status == "DISABLED" or not getattr(x, "server_id", None):
             continue
         j = enqueue_job(
             job_type=JOB_MT_SET_PPP_PROFILE,
@@ -866,4 +881,61 @@ def suspend_services(client_id: int):
         jobs.append({"job_id": int(j.id), "type": j.job_type, "connection_id": int(x.id), "server_id": int(x.server_id)})
 
     return jsonify({"status": "suspended", "client_id": int(c.id), "cut_profile": cut_profile, "jobs": jobs})
+
+
+@bp.post("/<int:client_id>/retire")
+@jwt_required(optional=True)
+def retire_client(client_id: int):
+    """
+    Marca al cliente como retirado: dio de baja el servicio y se retiró la ONU.
+    Conserva facturas y deudas, pero deja de figurar como deudor y no recibe
+    recordatorios SMS. Las conexiones quedan DISABLED y se elimina el secret PPPoE.
+    """
+    data = request.get_json(silent=True) or {}
+    provision_mikrotik = data.get("provision_mikrotik", True)
+    if isinstance(provision_mikrotik, str):
+        provision_mikrotik = provision_mikrotik.lower() not in ("0", "false", "no")
+    else:
+        provision_mikrotik = bool(provision_mikrotik)
+
+    c = Client.query.get_or_404(client_id)
+    already_retired = getattr(c, "status", "ACTIVE") == "RETIRED" and not c.is_active
+
+    c.status = "RETIRED"
+    c.is_active = False
+
+    secrets = []
+    for x in list(c.connections or []):
+        x.status = "DISABLED"
+        if x.server_id:
+            secrets.append({"connection_id": int(x.id), "server_id": int(x.server_id), "name": x.pppoe_name()})
+
+    acc = ClientPortalAccount.query.filter_by(client_id=int(c.id)).first()
+    if acc:
+        acc.is_enabled = False
+
+    db.session.commit()
+
+    jobs = []
+    if provision_mikrotik:
+        for item in secrets:
+            j = enqueue_job(
+                job_type=JOB_MT_DELETE_PPP_SECRET,
+                payload={"name": item["name"]},
+                server_id=item["server_id"],
+            )
+            jobs.append({
+                "job_id": int(j.id),
+                "type": j.job_type,
+                "connection_id": item["connection_id"],
+                "server_id": item["server_id"],
+                "name": item["name"],
+            })
+
+    out = _client_to_dict(c)
+    out["status"] = "RETIRED"
+    out["is_active"] = False
+    out["jobs"] = jobs
+    out["already_retired"] = already_retired
+    return jsonify(out)
 

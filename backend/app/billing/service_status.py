@@ -19,6 +19,7 @@ from datetime import date
 
 from ..extensions import db
 from ..mikrotik.ros_client import MikrotikRosClient
+from ..models.client import Client
 from ..models.connection import Connection
 from ..models.invoice import Invoice
 from ..models.mikrotik_server import MikrotikServer
@@ -75,6 +76,12 @@ def _update_connection(conn: Connection, today: date, cut_profile: str,
     Usa un cache de conexiones MikroTik por server_id para no reconectar cada vez.
     Devuelve {"id", "action", "mt_error"?} o None si no hubo cambio.
     """
+    if conn.status == "DISABLED":
+        return None
+    client = getattr(conn, "client", None) or db.session.get(Client, conn.client_id)
+    if not client or not client.is_active or getattr(client, "status", "ACTIVE") == "RETIRED":
+        return None
+
     overdue = _has_overdue(conn.id, today)
 
     if conn.status == "ACTIVE" and overdue:

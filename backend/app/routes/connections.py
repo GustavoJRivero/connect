@@ -31,6 +31,16 @@ def _onu_authorize_type_from(data: dict, pon_sn):
         return jsonify({"error": "onu_type_required", "message": e.message}), 400
 
 
+def _retired_connection_error(x: Connection):
+    client = Client.query.get(x.client_id)
+    if x.status == "DISABLED" or (client and (not client.is_active or getattr(client, "status", "ACTIVE") == "RETIRED")):
+        return jsonify({
+            "error": "client_retired",
+            "message": "El cliente está retirado. No se puede cortar ni restaurar esta conexión.",
+        }), 409
+    return None
+
+
 def _pool_error_response(e: PoolError):
     """Mapea PoolError a respuesta HTTP."""
     payload = {"error": e.code}
@@ -177,6 +187,8 @@ def list_connections():
         filters.append(Connection.server_id == server_id)
     if debt_filter == "debtors":
         filters.append(debt_sq > 0)
+        filters.append(Client.status != "RETIRED")
+        filters.append(Client.is_active.is_(True))
     elif debt_filter == "current":
         filters.append(debt_sq <= 0)
 
@@ -674,6 +686,9 @@ def cut_connection(connection_id: int):
     cut_profile = (data.get("cut_profile") or "suspended").strip()
 
     x = Connection.query.get_or_404(connection_id)
+    blocked = _retired_connection_error(x)
+    if blocked:
+        return blocked
 
     x.status = "CUT"
     x.mikrotik_profile = cut_profile
@@ -699,6 +714,9 @@ def restore_connection(connection_id: int):
     - marca status ACTIVE
     """
     x = Connection.query.get_or_404(connection_id)
+    blocked = _retired_connection_error(x)
+    if blocked:
+        return blocked
 
     x.status = "ACTIVE"
     x.mikrotik_profile = x.plan_profile

@@ -66,6 +66,7 @@ export function ClientEditModal(props: {
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [isActive, setIsActive] = useState(true);
+  const [clientStatus, setClientStatus] = useState("ACTIVE");
   const [portalEnabled, setPortalEnabled] = useState(false);
   const [portalHasAccount, setPortalHasAccount] = useState(false);
   const [portalPassword, setPortalPassword] = useState("");
@@ -82,7 +83,7 @@ export function ClientEditModal(props: {
       api.getClientPortal(Number(props.clientId)).catch(() => ({ enabled: false })),
     ])
       .then(([c, portal]: [any, any]) => {
-        const x = c as { kind?: string; iva_condition?: number; auto_fiscal_invoice?: boolean; full_name?: string; dni?: string; cuit?: string; phone?: string; email?: string; address?: string; is_active?: boolean; portal?: { enabled?: boolean } };
+        const x = c as { kind?: string; iva_condition?: number; auto_fiscal_invoice?: boolean; full_name?: string; dni?: string; cuit?: string; phone?: string; email?: string; address?: string; is_active?: boolean; status?: string; portal?: { enabled?: boolean } };
         setClient(c);
         setKind((x?.kind ?? "PERSON").toUpperCase() === "COMPANY" ? "COMPANY" : "PERSON");
         setIvaCondition(String(x?.iva_condition ?? 5));
@@ -94,6 +95,7 @@ export function ClientEditModal(props: {
         setEmail(String(x?.email ?? ""));
         setAddress(String(x?.address ?? ""));
         setIsActive(Boolean(x?.is_active ?? true));
+        setClientStatus(String(x?.status ?? "ACTIVE").toUpperCase());
         const enabled = Boolean(portal?.enabled ?? x?.portal?.enabled);
         setPortalEnabled(enabled);
         setPortalHasAccount(Boolean(portal?.exists ?? portal?.enabled));
@@ -133,7 +135,6 @@ export function ClientEditModal(props: {
         phone: phone.trim() || null,
         email: email.trim() || null,
         address: address.trim() || null,
-        is_active: Boolean(isActive),
       });
       if (portalEnabled) {
         await api.upsertClientPortal(Number(props.clientId), {
@@ -267,23 +268,27 @@ export function ClientEditModal(props: {
           </Section>
 
           <Section icon={<IconSettings size={20} />} title="Estado y portal" description="Las conexiones se editan desde la solapa Conexiones.">
-            <SettingRow
-              title="Cliente activo"
-              description="Se muestra como Activo o Inactivo en la ficha del cliente."
-              checked={isActive}
-              onChange={setIsActive}
-            />
+            {clientStatus === "RETIRED" || !isActive ? (
+              <Text size="sm">
+                Este cliente está <Text span fw={600}>Retirado</Text>. Dio de baja el servicio y se retiró el equipo. Para reactivarlo, creá una conexión nueva.
+              </Text>
+            ) : (
+              <Text size="sm" c="dimmed">
+                Para dar de baja el servicio y retirar la ONU, usá “Marcar como retirado” en la ficha del cliente.
+              </Text>
+            )}
             <Divider />
             <SettingRow
               title="Acceso al portal de clientes"
               description="Ve sus facturas y paga online. Entra con su DNI, CUIT o email."
               checked={portalEnabled}
               onChange={(enabled) => {
+                if (clientStatus === "RETIRED" || !isActive) return;
                 setPortalEnabled(enabled);
                 if (!enabled) setPortalPassword("");
               }}
             />
-            <Collapse in={portalEnabled}>
+            <Collapse in={portalEnabled && clientStatus !== "RETIRED" && isActive}>
               <PasswordInput
                 label={portalHasAccount ? "Nueva contraseña (opcional)" : "Contraseña del portal"}
                 description={portalHasAccount ? "La contraseña actual no se puede ver. Dejá el campo vacío para conservarla o ingresá una nueva de al menos 6 caracteres." : "Mínimo 6 caracteres."}
