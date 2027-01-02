@@ -173,6 +173,40 @@ def preview_convert_x_to_b(invoice_ids: list[int]) -> dict[str, Any]:
     }
 
 
+def _invoice_snapshot(inv: Invoice) -> dict[str, Any]:
+    return {
+        "invoice_type": inv.invoice_type,
+        "iva_percent": inv.iva_percent,
+        "net_amount": inv.net_amount,
+        "iva_amount": inv.iva_amount,
+        "total": inv.total,
+        "iva_condition": inv.iva_condition,
+        "cbte_number": inv.cbte_number,
+        "cae": inv.cae,
+        "cae_due_date": inv.cae_due_date,
+        "notes": inv.notes,
+        "status": inv.status,
+        "due_date": inv.due_date,
+    }
+
+
+def _restore_failed_conversion(invoice_id: int, snapshot: dict[str, Any]) -> None:
+    """
+    slog() y el token WSAA hacen commit a mitad de la emisión.
+    Si AFIP falla, devolvemos el recibo X para poder reintentar.
+    """
+    try:
+        db.session.rollback()
+    except Exception:
+        pass
+    inv = db.session.get(Invoice, int(invoice_id))
+    if not inv or inv.cae:
+        return
+    for key, value in snapshot.items():
+        setattr(inv, key, value)
+    db.session.commit()
+
+
 def _convert_one_invoice(*, inv: Invoice, issue: bool = True) -> dict[str, Any]:
     """Pasa un X a A/B in-place (mismo id). Commit por comprobante."""
     from ..routes.invoices import _emit_invoice, _invoice_type_error
@@ -194,30 +228,29 @@ def _convert_one_invoice(*, inv: Invoice, issue: bool = True) -> dict[str, Any]:
     net, iva, total = _amounts_for_invoice(inv, iva_pct)
     was_paid = inv.status == "PAID"
     source_id = int(inv.id)
+    snapshot = _invoice_snapshot(inv)
 
-    inv.invoice_type = target
     inv.iva_percent = iva_pct
     inv.net_amount = net
     inv.iva_amount = iva
     inv.total = total
     inv.iva_condition = client.iva_condition
-    # Numeración AFIP se asigna al emitir; el número local de X no aplica.
-    inv.cbte_number = None
-    inv.cae = None
-    inv.cae_due_date = None
-
-    note = f"Convertido de recibo X a Factura {target} (mismo comprobante)."
-    inv.notes = f"{inv.notes}\n{note}".strip() if inv.notes else note
 
     if issue:
-        # _emit_invoice deja status ISSUED; restauramos PAID si ya estaba pago.
-        err, _status = _emit_invoice(inv)
+        # Pedimos CAE como A/B sin cambiar la letra todavía: si AFIP falla,
+        # el comprobante sigue siendo X y se puede reintentar.
+        err, _status = _emit_invoice(inv, invoice_type=target)
         if err:
-            db.session.rollback()
+            _restore_failed_conversion(source_id, snapshot)
             raise RuntimeError(err.get("message") or err.get("error") or f"Error al emitir Factura {target}")
+        inv.invoice_type = target
         if was_paid and inv.status == "ISSUED":
             inv.status = "PAID"
     else:
+        inv.invoice_type = target
+        inv.cbte_number = None
+        inv.cae = None
+        inv.cae_due_date = None
         inv.status = "DRAFT"
 
     db.session.commit()
