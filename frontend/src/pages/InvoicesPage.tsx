@@ -72,6 +72,7 @@ type InvoiceRow = {
   description?: string;
   notes?: string;
   converted_to_invoice_id?: number | null;
+  cae?: string | null;
 };
 
 type ConvertPreviewGroup = {
@@ -276,6 +277,14 @@ export default function InvoicesPage() {
       type === "X" &&
       (status === "ISSUED" || status === "PAID") &&
       !x.converted_to_invoice_id
+    ) {
+      return true;
+    }
+    if (
+      (type === "A" || type === "B") &&
+      (status === "ISSUED" || status === "PAID") &&
+      !x.cae &&
+      !x.cbte_number
     ) {
       return true;
     }
